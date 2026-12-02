@@ -21,8 +21,10 @@ export function parseOrderId(value: string): OrderId {
 }
 
 export function newOrderId(clock: Clock, random: RandomSource): OrderId {
-  // Four decimal digits from whole epoch seconds modulo 10,000 and eight uppercase base36 digits from one uint32 draw.
-  const prefix = (Math.floor(clock.now() / 1000) % 10_000).toString().padStart(4, "0");
+  // UTC month and day followed by eight uppercase base36 digits from one uint32 draw.
+  const date = new Date(clock.now());
+  const month = (date.getUTCMonth() + 1).toString().padStart(2, "0");
+  const day = date.getUTCDate().toString().padStart(2, "0");
   const suffix = random.nextUint32().toString(36).toUpperCase().padStart(8, "0");
-  return parseOrderId(prefix + suffix);
+  return parseOrderId(month + day + suffix);
 }

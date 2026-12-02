@@ -2,8 +2,8 @@ import { PaymentError } from "../errors";
 import { decodeMerchantParameters, normalizeBase64 } from "../merchant/codec";
 import { parseOrderId } from "../merchant/order";
 import { constantTimeEqual } from "../signature/compare";
-import { createSigner } from "../signature/signer";
-import type { MerchantKey, MerchantParametersB64, SignatureVersion } from "../signature/types";
+import { createSigner, isSignatureVersion } from "../signature/signer";
+import type { MerchantKey, MerchantParametersB64 } from "../signature/types";
 import type { NotificationParameters, NotificationResult } from "./result";
 
 export interface NotificationEnvelope {
@@ -35,13 +35,10 @@ export function verifyNotification(
   envelope: NotificationEnvelope,
   merchantKey: MerchantKey,
 ): NotificationResult {
-  if (
-    envelope.signatureVersion !== "HMAC_SHA256_V1" &&
-    envelope.signatureVersion !== "HMAC_SHA512_V2"
-  ) {
-    return { ok: false, reason: "unsupported-version", version: envelope.signatureVersion };
+  const version = envelope.signatureVersion;
+  if (!isSignatureVersion(version)) {
+    return { ok: false, reason: "unsupported-version", version };
   }
-  const version: SignatureVersion = envelope.signatureVersion;
   try {
     const decoded = decodeMerchantParameters(envelope.merchantParameters);
     if (!decoded.ok) return { ok: false, reason: "malformed", error: decoded.error };

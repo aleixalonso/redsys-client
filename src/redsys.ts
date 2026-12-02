@@ -1,9 +1,10 @@
+import { PaymentError } from "./errors";
 import {
   decodeMerchantParameters,
   encodeMerchantParameters,
   normalizeBase64,
 } from "./merchant/codec";
-import { parseOrderId } from "./merchant/order";
+import { type OrderId, parseOrderId } from "./merchant/order";
 import {
   type LegacyMerchantParameters,
   toAmountInCents,
@@ -56,8 +57,7 @@ export class Redsys {
 
   /** @deprecated Use createRedirectRequest with version HMAC_SHA256_V1. */
   public createMerchantSignature(secret: string): string {
-    const order = parseOrderId(this.merchantParameters.Ds_Merchant_Order);
-    toAmountInCents(this.merchantParameters.Ds_Merchant_Amount);
+    const order = this.assertSignable();
     const encoded = encodeMerchantParameters(toWireParameters(this.merchantParameters));
     return createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(encoded, order);
   }
@@ -66,7 +66,11 @@ export class Redsys {
   public createMerchantSignatureNotif(secret: string, params: string): string {
     const decoded = decodeMerchantParameters(params);
     if (!decoded.ok) throw decoded.error;
-    const order = parseOrderId(decoded.value.Ds_Order as string);
+    const { Ds_Order } = decoded.value;
+    if (typeof Ds_Order !== "string") {
+      throw new PaymentError("malformed-parameters", "Notification Ds_Order must be a string");
+    }
+    const order = parseOrderId(Ds_Order);
     return createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(
       params as MerchantParametersB64,
       order,
@@ -87,5 +91,10 @@ export class Redsys {
     } catch {
       return false;
     }
+  }
+
+  private assertSignable(): OrderId {
+    toAmountInCents(this.merchantParameters.Ds_Merchant_Amount);
+    return parseOrderId(this.merchantParameters.Ds_Merchant_Order);
   }
 }

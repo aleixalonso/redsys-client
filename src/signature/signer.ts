@@ -5,6 +5,10 @@ import type { MerchantKey, SignatureVersion, Signer } from "./types";
 
 export const DEFAULT_SIGNATURE_VERSION: SignatureVersion = "HMAC_SHA512_V2";
 
+export function isSignatureVersion(value: string): value is SignatureVersion {
+  return value === "HMAC_SHA256_V1" || value === "HMAC_SHA512_V2";
+}
+
 export function createSigner(version: SignatureVersion, merchantKey: MerchantKey): Signer {
   switch (version) {
     case "HMAC_SHA256_V1":

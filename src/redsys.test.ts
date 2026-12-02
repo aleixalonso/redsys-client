@@ -110,6 +110,14 @@ describe("Redsys deprecated facade", () => {
     );
   });
 
+  it("rejects a numeric notification order as malformed", () => {
+    const params = Buffer.from(JSON.stringify({ Ds_Order: 1234567890 })).toString("base64url");
+    const client = new Redsys();
+    expect(() => client.createMerchantSignatureNotif(secret, params)).toThrowError(
+      expect.objectContaining({ code: "malformed-parameters" }),
+    );
+  });
+
   it("rejects the empty default order and non-integer amounts before signing", () => {
     expect(() => new Redsys().createMerchantSignature(secret)).toThrowError(PaymentError);
     expect(() => new Redsys().createMerchantSignature(secret)).toThrowError(

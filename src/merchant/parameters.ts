@@ -64,6 +64,7 @@ export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_EMV3DS?: Emv3dsData;
 }
 
+// Preserves the 1.x request fields without brands for the deprecated façade. Remove it with the façade.
 export interface LegacyMerchantParameters {
   Ds_Merchant_MerchantCode: string;
   Ds_Merchant_Terminal: string;
