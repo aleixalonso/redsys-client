@@ -1,6 +1,7 @@
+import { expect, test } from "vitest";
 import { decodeMerchantParameters } from "../merchant/codec";
 import { parseOrderId } from "../merchant/order";
-import { toAmountInCents, type MerchantParameters } from "../merchant/parameters";
+import { type MerchantParameters, toAmountInCents } from "../merchant/parameters";
 import { parseMerchantKey } from "../signature/key";
 import { createSigner } from "../signature/signer";
 import { createRedirectRequest, REDSYS_ENDPOINTS } from "./redirect";
@@ -22,9 +23,12 @@ test("redirect defaults to V2 and signs the exact encoded payload", () => {
   expect(request.url).toBe(REDSYS_ENDPOINTS.production);
   expect(request.method).toBe("POST");
   expect(request.fields.Ds_SignatureVersion).toBe("HMAC_SHA512_V2");
-  expect(request.fields.Ds_Signature).toBe(createSigner("HMAC_SHA512_V2", merchantKey).sign(
-    request.fields.Ds_MerchantParameters, params.Ds_Merchant_Order,
-  ));
+  expect(request.fields.Ds_Signature).toBe(
+    createSigner("HMAC_SHA512_V2", merchantKey).sign(
+      request.fields.Ds_MerchantParameters,
+      params.Ds_Merchant_Order,
+    ),
+  );
   const decoded = decodeMerchantParameters(request.fields.Ds_MerchantParameters);
   expect(decoded.ok).toBe(true);
   if (decoded.ok) {
@@ -34,10 +38,17 @@ test("redirect defaults to V2 and signs the exact encoded payload", () => {
 });
 
 test("redirect supports V1 and endpoint override", () => {
-  const request = createRedirectRequest(params, { merchantKey, version: "HMAC_SHA256_V1", endpoint: "https://example.test/pay" });
+  const request = createRedirectRequest(params, {
+    merchantKey,
+    version: "HMAC_SHA256_V1",
+    endpoint: "https://example.test/pay",
+  });
   expect(request.url).toBe("https://example.test/pay");
   expect(request.fields.Ds_SignatureVersion).toBe("HMAC_SHA256_V1");
-  expect(request.fields.Ds_Signature).toBe(createSigner("HMAC_SHA256_V1", merchantKey).sign(
-    request.fields.Ds_MerchantParameters, params.Ds_Merchant_Order,
-  ));
+  expect(request.fields.Ds_Signature).toBe(
+    createSigner("HMAC_SHA256_V1", merchantKey).sign(
+      request.fields.Ds_MerchantParameters,
+      params.Ds_Merchant_Order,
+    ),
+  );
 });

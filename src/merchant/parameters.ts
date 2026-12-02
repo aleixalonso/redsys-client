@@ -94,7 +94,10 @@ export interface LegacyMerchantParameters {
 
 export function toAmountInCents(value: number): AmountInCents {
   if (!Number.isInteger(value) || value < 0 || value > 999_999_999_999) {
-    throw new PaymentError("invalid-amount", "Amount must be an integer from 0 to 999999999999 cents");
+    throw new PaymentError(
+      "invalid-amount",
+      "Amount must be an integer from 0 to 999999999999 cents",
+    );
   }
   return value as AmountInCents;
 }
@@ -103,9 +106,8 @@ export function toWireParameters(params: MerchantParameters): Record<string, unk
   const wire: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined) continue;
-    wire[key] = key === "Ds_Merchant_Amount" || key === "Ds_Merchant_SumTotal"
-      ? String(value)
-      : value;
+    wire[key] =
+      key === "Ds_Merchant_Amount" || key === "Ds_Merchant_SumTotal" ? String(value) : value;
   }
   return wire;
 }

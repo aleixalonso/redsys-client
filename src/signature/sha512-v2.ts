@@ -11,7 +11,9 @@ export function createSha512V2Signer(merchantKey: MerchantKey): Signer {
     version: "HMAC_SHA512_V2",
     sign(parameters: MerchantParametersB64, order: OrderId): SignatureB64 {
       const cipher = createCipheriv("aes-128-cbc", key, Buffer.alloc(16));
-      const derivedKey = Buffer.concat([cipher.update(order, "utf8"), cipher.final()]).toString("base64");
+      const derivedKey = Buffer.concat([cipher.update(order, "utf8"), cipher.final()]).toString(
+        "base64",
+      );
       // V2 authenticates with the base64 text, not the decoded ciphertext bytes.
       const digest = createHmac("sha512", Buffer.from(derivedKey, "utf8"))
         .update(parameters, "utf8")

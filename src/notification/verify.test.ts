@@ -1,9 +1,10 @@
+import { expect, test } from "vitest";
 import { encodeMerchantParameters } from "../merchant/codec";
 import { parseOrderId } from "../merchant/order";
 import { parseMerchantKey } from "../signature/key";
 import { createSigner } from "../signature/signer";
 import type { SignatureVersion } from "../signature/types";
-import { verifyNotification, type NotificationEnvelope } from "./verify";
+import { type NotificationEnvelope, verifyNotification } from "./verify";
 
 const key = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
 const wrongKey = parseMerchantKey(Buffer.alloc(24, 7).toString("base64"));
@@ -27,38 +28,67 @@ function envelope(version: SignatureVersion): NotificationEnvelope {
   };
 }
 
-test.each(["HMAC_SHA512_V2", "HMAC_SHA256_V1"] as SignatureVersion[])("valid %s notification succeeds", (version) => {
-  expect(verifyNotification(envelope(version), key)).toEqual({ ok: true, version, parameters });
-});
+test.each(["HMAC_SHA512_V2", "HMAC_SHA256_V1"] as SignatureVersion[])(
+  "valid %s notification succeeds",
+  (version) => {
+    expect(verifyNotification(envelope(version), key)).toEqual({ ok: true, version, parameters });
+  },
+);
 
 test("notification signs the raw posted base64 text", () => {
   const encoded = Buffer.from(JSON.stringify(parameters), "utf8").toString("base64");
-  const signature = createSigner("HMAC_SHA512_V2", key).sign(encoded as ReturnType<typeof encodeMerchantParameters>, order);
-  expect(verifyNotification({ signatureVersion: "HMAC_SHA512_V2", merchantParameters: encoded, signature }, key).ok).toBe(true);
+  const signature = createSigner("HMAC_SHA512_V2", key).sign(
+    encoded as ReturnType<typeof encodeMerchantParameters>,
+    order,
+  );
+  expect(
+    verifyNotification(
+      { signatureVersion: "HMAC_SHA512_V2", merchantParameters: encoded, signature },
+      key,
+    ).ok,
+  ).toBe(true);
 });
 
 test("tampering, wrong key and invalid base64 signatures return invalid-signature", () => {
   const valid = envelope("HMAC_SHA512_V2");
-  expect(verifyNotification({ ...valid, merchantParameters: encodeMerchantParameters({ ...parameters, Ds_Amount: "1000" }) }, key))
-    .toEqual({ ok: false, reason: "invalid-signature" });
+  expect(
+    verifyNotification(
+      {
+        ...valid,
+        merchantParameters: encodeMerchantParameters({ ...parameters, Ds_Amount: "1000" }),
+      },
+      key,
+    ),
+  ).toEqual({ ok: false, reason: "invalid-signature" });
   expect(verifyNotification(valid, wrongKey)).toEqual({ ok: false, reason: "invalid-signature" });
-  expect(verifyNotification({ ...valid, signature: "%%%" }, key)).toEqual({ ok: false, reason: "invalid-signature" });
+  expect(verifyNotification({ ...valid, signature: "%%%" }, key)).toEqual({
+    ok: false,
+    reason: "invalid-signature",
+  });
 });
 
 test("unknown version returns the received version", () => {
-  expect(verifyNotification({ ...envelope("HMAC_SHA512_V2"), signatureVersion: "future" }, key))
-    .toEqual({ ok: false, reason: "unsupported-version", version: "future" });
+  expect(
+    verifyNotification({ ...envelope("HMAC_SHA512_V2"), signatureVersion: "future" }, key),
+  ).toEqual({ ok: false, reason: "unsupported-version", version: "future" });
 });
 
-test.each(["%%%", "e30extra", "MQ=="])("bad merchant parameters return malformed without throwing", (merchantParameters) => {
-  const result = verifyNotification({ ...envelope("HMAC_SHA512_V2"), merchantParameters }, key);
-  expect(result).toMatchObject({ ok: false, reason: "malformed" });
-});
+test.each(["%%%", "e30extra", "MQ=="])(
+  "bad merchant parameters return malformed without throwing",
+  (merchantParameters) => {
+    const result = verifyNotification({ ...envelope("HMAC_SHA512_V2"), merchantParameters }, key);
+    expect(result).toMatchObject({ ok: false, reason: "malformed" });
+  },
+);
 
 test("missing and invalid order return malformed without throwing", () => {
   const base = envelope("HMAC_SHA512_V2");
-  for (const payload of [{ ...parameters, Ds_Order: undefined }, { ...parameters, Ds_Order: "bad" }]) {
-    expect(verifyNotification({ ...base, merchantParameters: encodeMerchantParameters(payload) }, key))
-      .toMatchObject({ ok: false, reason: "malformed" });
+  for (const payload of [
+    { ...parameters, Ds_Order: undefined },
+    { ...parameters, Ds_Order: "bad" },
+  ]) {
+    expect(
+      verifyNotification({ ...base, merchantParameters: encodeMerchantParameters(payload) }, key),
+    ).toMatchObject({ ok: false, reason: "malformed" });
   }
 });

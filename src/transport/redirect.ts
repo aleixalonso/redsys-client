@@ -1,7 +1,12 @@
-import { toWireParameters, type MerchantParameters } from "../merchant/parameters";
 import { encodeMerchantParameters } from "../merchant/codec";
+import { type MerchantParameters, toWireParameters } from "../merchant/parameters";
 import { createSigner, DEFAULT_SIGNATURE_VERSION } from "../signature/signer";
-import type { MerchantKey, MerchantParametersB64, SignatureB64, SignatureVersion } from "../signature/types";
+import type {
+  MerchantKey,
+  MerchantParametersB64,
+  SignatureB64,
+  SignatureVersion,
+} from "../signature/types";
 
 export const REDSYS_ENDPOINTS = {
   production: "https://sis.redsys.es/sis/realizarPago",
@@ -24,10 +29,16 @@ export interface RedirectRequest {
   };
 }
 
-export function createRedirectRequest(params: MerchantParameters, options: RedirectOptions): RedirectRequest {
+export function createRedirectRequest(
+  params: MerchantParameters,
+  options: RedirectOptions,
+): RedirectRequest {
   const version = options.version ?? DEFAULT_SIGNATURE_VERSION;
   const encoded = encodeMerchantParameters(toWireParameters(params));
-  const signature = createSigner(version, options.merchantKey).sign(encoded, params.Ds_Merchant_Order);
+  const signature = createSigner(version, options.merchantKey).sign(
+    encoded,
+    params.Ds_Merchant_Order,
+  );
   return {
     url: options.endpoint ?? REDSYS_ENDPOINTS.production,
     method: "POST",

@@ -1,3 +1,4 @@
+import { expect, test } from "vitest";
 import { constantTimeEqual } from "./compare";
 
 test("constant-time comparison handles equal, different, and unequal-length inputs", () => {

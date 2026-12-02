@@ -14,7 +14,7 @@ export function normalizeBase64(input: string): string | null {
   const unpadded = input.replace(/=+$/, "");
   if (unpadded.length % 4 === 1) return null;
   if (input.length !== unpadded.length) {
-    const requiredPadding = (4 - unpadded.length % 4) % 4;
+    const requiredPadding = (4 - (unpadded.length % 4)) % 4;
     if (input.length % 4 !== 0 || input.length - unpadded.length !== requiredPadding) return null;
   }
   const normalized = unpadded.replace(/-/g, "+").replace(/_/g, "/");
@@ -43,7 +43,11 @@ export function decodeMerchantParameters(encoded: string): DecodeResult {
   } catch (cause) {
     return {
       ok: false,
-      error: new PaymentError("malformed-parameters", "Merchant parameters must be base64-encoded JSON object", { cause }),
+      error: new PaymentError(
+        "malformed-parameters",
+        "Merchant parameters must be base64-encoded JSON object",
+        { cause },
+      ),
     };
   }
 }

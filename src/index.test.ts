@@ -1,4 +1,5 @@
-import { Redsys, fromBase64 } from "../index";
+import { describe, expect, it } from "vitest";
+import { fromBase64, Redsys } from "./index";
 
 describe("index exports", () => {
   it("exports the Redsys class", () => {

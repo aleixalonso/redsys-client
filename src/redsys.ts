@@ -1,4 +1,4 @@
-import { MerchantParameters } from "./types";
+import type { MerchantParameters } from "./types";
 import { encrypt3DES, fromBase64, mac256 } from "./utils";
 
 const DEFAULT_MERCHANT_PARAMETERS: MerchantParameters = {
@@ -39,18 +39,13 @@ export class Redsys {
   // public methods
 
   public createMerchantParameters(): string {
-    return Buffer.from(JSON.stringify(this.merchantParameters)).toString(
-      "base64"
-    );
+    return Buffer.from(JSON.stringify(this.merchantParameters)).toString("base64");
   }
 
   public createMerchantSignature(secret: string): string {
     const merchantParameters = this.createMerchantParameters();
     // Encrypt order
-    const encodedOrder = encrypt3DES(
-      this.merchantParameters.Ds_Merchant_Order,
-      secret
-    );
+    const encodedOrder = encrypt3DES(this.merchantParameters.Ds_Merchant_Order, secret);
     // Calculate signature
     const signature = mac256(encodedOrder, merchantParameters);
 
@@ -73,7 +68,7 @@ export class Redsys {
   public isMerchantSignatureValid(
     receivedSignature: string,
     secret: string,
-    params: string
+    params: string,
   ): boolean {
     const decodedData = JSON.parse(Buffer.from(params, "base64").toString());
 

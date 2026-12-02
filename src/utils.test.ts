@@ -1,4 +1,5 @@
-import { fromBase64, zeroPad } from "../utils";
+import { describe, expect, it } from "vitest";
+import { fromBase64, zeroPad } from "./utils";
 
 describe("utils", () => {
   describe("zeroPad", () => {

@@ -1,3 +1,4 @@
+import { expect, test } from "vitest";
 import { PaymentError } from "../errors";
 import { parseOrderId } from "./order";
 import { toAmountInCents, toWireParameters } from "./parameters";

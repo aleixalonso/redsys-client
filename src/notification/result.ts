@@ -3,7 +3,11 @@ import type { OrderId } from "../merchant/order";
 import type { SignatureVersion } from "../signature/types";
 
 export type NotificationResult =
-  | { readonly ok: true; readonly version: SignatureVersion; readonly parameters: NotificationParameters }
+  | {
+      readonly ok: true;
+      readonly version: SignatureVersion;
+      readonly parameters: NotificationParameters;
+    }
   | { readonly ok: false; readonly reason: "invalid-signature" }
   | { readonly ok: false; readonly reason: "unsupported-version"; readonly version: string }
   | { readonly ok: false; readonly reason: "malformed"; readonly error: PaymentError };
