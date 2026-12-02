@@ -60,6 +60,21 @@ export type PayMethod = "z" | "p" | "C";
 /** Bizum permits only TRA and LWV exemptions. Bizum guide §7.2, pp.28–29. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
 export type BizumScaExemption = "TRA" | "LWV";
 
+/**
+ * Wallet data for payment or preauthorisation. `origin` names the wallet: Apple emits DS_XPAYTYPE="Apple";
+ * Android emits DS_XPAYTYPE="Google". `type` emits DS_XPAYORIGEN. `data` passes through verbatim:
+ * hexadecimal Apple paymentData or Base64 Google paymentMethodData. Merchant-decrypted
+ * DS_XPAYDECODEDDATA is outside this flow. Workbook "Parámetros de Entrada" rows 31–33 reverse
+ * the TYPE/ORIGEN labels; the Apple Pay and Google Pay guides agree on the mapping used here.
+ * Apple Pay guide §3.2.4, p.21; Google Pay guide p.9.
+ * https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/
+ */
+export interface XPayData {
+  readonly origin: "Apple" | "Android";
+  readonly type: "WEB" | "InApp";
+  readonly data: string;
+}
+
 /** RTP authorisation input. Bizum guide §4.2.1, pp.14–15. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
 export interface BizumInput {
   readonly order: OrderId;
@@ -170,6 +185,8 @@ export interface PaymentInput {
   readonly payMethods?: PayMethod;
   readonly cof?: CofData;
   readonly dcc?: DccSelection;
+  /** Applies to payments and preauthorisations. `xpay`/`google` in Ds_Merchant_PayMethods only forces the hosted redirection screen and is not part of PayMethod. Apple Pay guide p.6; Google Pay guide p.7. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/ */
+  readonly xpay?: XPayData;
 }
 
 /** English input for confirmation, refund or cancellation Ds_Merchant_* fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/devolver-o-anular-un-pago/ */
@@ -385,6 +402,9 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     Ds_Merchant_EMV3DS: input.emv3ds,
     Ds_Merchant_Excep_SCA: input.excepSca,
     Ds_Merchant_PayMethods: input.payMethods,
+    DS_XPAYDATA: input.xpay?.data,
+    DS_XPAYORIGEN: input.xpay?.type,
+    DS_XPAYTYPE: input.xpay ? (input.xpay.origin === "Android" ? "Google" : "Apple") : undefined,
     Ds_Merchant_Cof_Ini: input.cof?.ini,
     Ds_Merchant_Cof_Txnid: input.cof?.txnid,
     Ds_Merchant_Cof_Type: input.cof?.type,
@@ -520,7 +540,13 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         version,
         endpoint: override?.endpoint ?? processEndpoint,
       }),
-    processPayment: (input) => payment(paymentParameters(input, "0")),
+    processPayment: (input) =>
+      input.xpay && !input.xpay.data.trim()
+        ? Promise.resolve({
+            outcome: "error",
+            error: new PaymentError("malformed-parameters", "Wallet data is required"),
+          })
+        : payment(paymentParameters(input, "0")),
     processBizum: (input) => {
       if (!/^\+?\d{5,15}$/.test(input.mobileNumber))
         return Promise.resolve({

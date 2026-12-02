@@ -18,6 +18,7 @@ export type {
   TokenizationResult,
   TokenPaymentInput,
   TransactionInput,
+  XPayData,
 } from "./client";
 export { createRedsysClient } from "./client";
 export {
