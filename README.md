@@ -5,98 +5,126 @@
 [![Coverage](https://raw.githubusercontent.com/aleixalonso/redsys-client/main/coverage-badge.svg)](https://github.com/aleixalonso/redsys-client/actions/workflows/test-code.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-Redsys redirection client inspired from the Redsys PHP and Java official clients.
+Build the parameter block, sign it, and verify Redsys notifications for the HTML redirect integration.
 
-## Redsys Client Usage
+## Install
 
-### Client initialization
-
-1. Install the library
-
-```
+```sh
 npm install redsys-client
 ```
 
-2. Create the Redsys Client
+## Redirect request
 
-Preferred (constructor style):
+```ts
+import {
+  createRedirectRequest,
+  parseMerchantKey,
+  parseOrderId,
+  toAmountInCents,
+} from "redsys-client";
 
-```
-const redsys = new Redsys({
-  Ds_Merchant_MerchantCode: "999008881",
-  Ds_Merchant_Terminal: "1",
-  Ds_Merchant_TransactionType: "0",
-  Ds_Merchant_Amount: 1000,
-  Ds_Merchant_Currency: "978",
-  Ds_Merchant_Order: "1234567890",
-  Ds_Merchant_MerchantURL: "https://www.example.com",
-});
-```
+const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
+const amount = toAmountInCents(1000);
+const order = parseOrderId("1234567890");
+const request = createRedirectRequest(
+  {
+    Ds_Merchant_MerchantCode: "999008881",
+    Ds_Merchant_Terminal: "1",
+    Ds_Merchant_TransactionType: "0",
+    Ds_Merchant_Amount: amount,
+    Ds_Merchant_Currency: "978",
+    Ds_Merchant_Order: order,
+    Ds_Merchant_MerchantURL: "https://www.example.com/notification",
+  },
+  { merchantKey },
+);
 
-Legacy-compatible (still supported):
-
-```
-const redsys = new Redsys();
-redsys.merchantParameters = {
-  Ds_Merchant_MerchantCode: "999008881",
-  Ds_Merchant_Terminal: "1",
-  Ds_Merchant_TransactionType: "0",
-  Ds_Merchant_Amount: 1000,
-  Ds_Merchant_Currency: "978",
-  Ds_Merchant_Order: "1234567890",
-  Ds_Merchant_MerchantURL: "https://www.example.com",
-};
-```
-
-Fluent setup alternative:
-
-```
-const redsys = new Redsys().setMerchantParameters({
-  Ds_Merchant_MerchantCode: "999008881",
-  Ds_Merchant_Terminal: "1",
-  Ds_Merchant_TransactionType: "0",
-  Ds_Merchant_Amount: 1000,
-  Ds_Merchant_Currency: "978",
-  Ds_Merchant_Order: "1234567890",
-  Ds_Merchant_MerchantURL: "https://www.example.com",
-});
+const inputs = Object.entries(request.fields)
+  .map(([name, value]) => `<input type="hidden" name="${name}" value="${value}">`)
+  .join("\n");
+const html = `<form method="${request.method}" action="${request.url}">\n${inputs}\n</form>`;
+// Send html in your response; submit the form to open the payment gateway.
+// Ds_SignatureVersion comes from request.fields alongside the other two inputs.
 ```
 
-### Redsys request
+## Notification
 
-1. Create the needed merchant parameters and secret to call Redsys
+Read the three posted fields from the incoming request and verify them before using the outcome:
 
-```
-const secret = "sq7HjrUOBfKmC576ILgskD5srU870gJ7";
+```ts
+import { parseMerchantKey, verifyNotification } from "redsys-client";
 
-const merchantParameters = redsys.createMerchantParameters();
+const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
+const result = verifyNotification(
+  {
+    signatureVersion: body.Ds_SignatureVersion,
+    merchantParameters: body.Ds_MerchantParameters,
+    signature: body.Ds_Signature,
+  },
+  merchantKey,
+);
 
-const signature = redsys.createMerchantSignature(secret);
-```
-
-### Redsys redirect validate signature
-
-1. To validate a given signature, use `createMerchantSignatureNotif`. This method will return a URL-safe base64 string. To make sure the comparison is fair, this method should also be applied to the received signature, the library includes an exported function called `fromBase64` to do so.
-
-```
-const computedSignature = redsys.createMerchantSignatureNotif(secret, params);
-
-if(computedSignature === fromBase64(receivedSignature)){
-  console.log("OK")
-} else {
-  console.log("INVALID")
+if (!result.ok) {
+  switch (result.reason) {
+    case "invalid-signature":
+      return reject("invalid-signature");
+    case "unsupported-version":
+      console.warn("Unsupported Redsys signature version", result.version);
+      break;
+    case "malformed":
+      console.warn("Malformed Redsys notification", result.error);
+      break;
+  }
+  return reject(result.reason);
 }
 
+recordPaymentOutcome(result.parameters.Ds_Order, result.parameters.Ds_Response);
 ```
 
-2. As an alternative, a function `isMerchantSignatureValid` is provided, this function will return a boolean if the signature is valid or invalid.
+## Signature versions
 
+`HMAC_SHA512_V2` is the default. Choose `HMAC_SHA256_V1` explicitly per client with `{ merchantKey, version: "HMAC_SHA256_V1" }`; the version must match the terminal's key configuration. Both versions use the same merchant key. The verifier reads the version from the posted `Ds_SignatureVersion`, so one handler accepts both.
+
+## Base64 on the wire
+
+The library emits base64url without padding for `Ds_MerchantParameters` and `Ds_Signature`. When verifying, it accepts standard base64 and base64url, with or without padding.
+
+## What changed in 2.0
+
+- V2 is the default signature version, with V1 available explicitly.
+- `Ds_SignatureVersion` is always emitted.
+- Branded `MerchantParameters` includes the previously missing contract fields.
+- Wire values use base64url without padding.
+- `verifyNotification` returns a result and never throws.
+- `isMerchantSignatureValid` returns `false` instead of throwing.
+- The amount is serialised as a string.
+
+## Migrating from 1.x
+
+The deprecated `Redsys` class still works and still signs with V1. Existing callers receive base64url parameters and signatures, and `Ds_Merchant_Amount` is now a JSON string. Invalid orders and non-integer amounts throw `PaymentError` before signing. `isMerchantSignatureValid` returns `false` for malformed input instead of throwing.
+
+**1.x**
+
+```ts
+const signature = new Redsys(params).createMerchantSignature(secret);
 ```
-const isValid = redsys.isMerchantSignatureValid(receivedSignature, secret, params);
+
+**2.0**
+
+```ts
+const signature = createRedirectRequest(params, {
+  merchantKey: parseMerchantKey(secret),
+  version: "HMAC_SHA256_V1",
+}).fields.Ds_Signature;
 ```
+
+For the new call, construct `params` with `parseOrderId` and `toAmountInCents` as shown above.
+
+## Layout
+
+Modules are split by responsibility: `signature/`, `merchant/`, `transport/`, and `notification/`. `src/index.ts` is the only public code surface, and `.` is the only code entry in the `exports` map. CI enforces dependency rules with dependency-cruiser.
 
 ## Useful resources
 
 - Official Redsys [documentation](https://canales.redsys.es/canales/ayuda/documentacion/Manual%20integracion%20para%20conexion%20por%20Redireccion.pdf)
-
 - [Test Parameters](https://pagosonline.redsys.es/entornosPruebas.html)

@@ -1,7 +1,20 @@
-import type { MerchantParameters } from "./types";
-import { encrypt3DES, fromBase64, mac256 } from "./utils";
+import {
+  decodeMerchantParameters,
+  encodeMerchantParameters,
+  normalizeBase64,
+} from "./merchant/codec";
+import { parseOrderId } from "./merchant/order";
+import {
+  type LegacyMerchantParameters,
+  toAmountInCents,
+  toWireParameters,
+} from "./merchant/parameters";
+import { constantTimeEqual } from "./signature/compare";
+import { parseMerchantKey } from "./signature/key";
+import { createSigner } from "./signature/signer";
+import type { MerchantParametersB64 } from "./signature/types";
 
-const DEFAULT_MERCHANT_PARAMETERS: MerchantParameters = {
+const DEFAULT_MERCHANT_PARAMETERS: LegacyMerchantParameters = {
   Ds_Merchant_MerchantCode: "",
   Ds_Merchant_Terminal: "",
   Ds_Merchant_TransactionType: "",
@@ -11,74 +24,68 @@ const DEFAULT_MERCHANT_PARAMETERS: MerchantParameters = {
   Ds_Merchant_MerchantURL: "",
 };
 
+/** @deprecated Use createRedirectRequest and verifyNotification. */
 export class Redsys {
-  private _merchantParameters: MerchantParameters;
+  private _merchantParameters: LegacyMerchantParameters;
 
-  constructor(merchantParameters?: MerchantParameters) {
-    this._merchantParameters = {
-      ...DEFAULT_MERCHANT_PARAMETERS,
-      ...merchantParameters,
-    };
+  /** @deprecated Pass MerchantParameters to createRedirectRequest. */
+  constructor(merchantParameters?: LegacyMerchantParameters) {
+    this._merchantParameters = { ...DEFAULT_MERCHANT_PARAMETERS, ...merchantParameters };
   }
 
-  // setters and getters
-
-  public set merchantParameters(merchantParameters: MerchantParameters) {
+  /** @deprecated Pass MerchantParameters to createRedirectRequest. */
+  public set merchantParameters(merchantParameters: LegacyMerchantParameters) {
     this._merchantParameters = merchantParameters;
   }
 
-  public setMerchantParameters(merchantParameters: MerchantParameters): this {
+  /** @deprecated Pass MerchantParameters to createRedirectRequest. */
+  public get merchantParameters(): LegacyMerchantParameters {
+    return this._merchantParameters;
+  }
+
+  /** @deprecated Pass MerchantParameters to createRedirectRequest. */
+  public setMerchantParameters(merchantParameters: LegacyMerchantParameters): this {
     this._merchantParameters = merchantParameters;
     return this;
   }
 
-  public get merchantParameters(): MerchantParameters {
-    return this._merchantParameters;
-  }
-
-  // public methods
-
+  /** @deprecated Use createRedirectRequest(...).fields.Ds_MerchantParameters. */
   public createMerchantParameters(): string {
-    return Buffer.from(JSON.stringify(this.merchantParameters)).toString("base64");
+    return encodeMerchantParameters(toWireParameters(this.merchantParameters));
   }
 
+  /** @deprecated Use createRedirectRequest with version HMAC_SHA256_V1. */
   public createMerchantSignature(secret: string): string {
-    const merchantParameters = this.createMerchantParameters();
-    // Encrypt order
-    const encodedOrder = encrypt3DES(this.merchantParameters.Ds_Merchant_Order, secret);
-    // Calculate signature
-    const signature = mac256(encodedOrder, merchantParameters);
-
-    return signature;
+    const order = parseOrderId(this.merchantParameters.Ds_Merchant_Order);
+    toAmountInCents(this.merchantParameters.Ds_Merchant_Amount);
+    const encoded = encodeMerchantParameters(toWireParameters(this.merchantParameters));
+    return createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(encoded, order);
   }
 
+  /** @deprecated Use verifyNotification for received notifications. */
   public createMerchantSignatureNotif(secret: string, params: string): string {
-    const decodedData = JSON.parse(Buffer.from(params, "base64").toString());
-
-    // Encrypt order
-    const orderEncoded = encrypt3DES(decodedData.Ds_Order, secret);
-
-    // Compute signature with the order encoded and params from response
-    const computedSignature = mac256(orderEncoded, params);
-
-    // Return the signature in URL-safe Base64
-    return fromBase64(computedSignature);
+    const decoded = decodeMerchantParameters(params);
+    if (!decoded.ok) throw decoded.error;
+    const order = parseOrderId(decoded.value.Ds_Order as string);
+    return createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(
+      params as MerchantParametersB64,
+      order,
+    );
   }
 
-  public isMerchantSignatureValid(
-    receivedSignature: string,
-    secret: string,
-    params: string,
-  ): boolean {
-    const decodedData = JSON.parse(Buffer.from(params, "base64").toString());
-
-    // Encrypt order
-    const orderEncoded = encrypt3DES(decodedData.Ds_Order, secret);
-
-    // Compute signature with the order encoded and params from response
-    const computedSignature = mac256(orderEncoded, params);
-
-    // Return valid if the received signature matches the computed one
-    return fromBase64(receivedSignature) === fromBase64(computedSignature);
+  /** @deprecated Use verifyNotification for received notifications. */
+  public isMerchantSignatureValid(received: string, secret: string, params: string): boolean {
+    try {
+      const expected = this.createMerchantSignatureNotif(secret, params);
+      const normalizedReceived = normalizeBase64(received);
+      const normalizedExpected = normalizeBase64(expected);
+      return (
+        normalizedReceived !== null &&
+        normalizedExpected !== null &&
+        constantTimeEqual(normalizedReceived, normalizedExpected)
+      );
+    } catch {
+      return false;
+    }
   }
 }

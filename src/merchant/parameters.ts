@@ -102,7 +102,9 @@ export function toAmountInCents(value: number): AmountInCents {
   return value as AmountInCents;
 }
 
-export function toWireParameters(params: MerchantParameters): Record<string, unknown> {
+export function toWireParameters(
+  params: MerchantParameters | LegacyMerchantParameters,
+): Record<string, unknown> {
   const wire: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined) continue;
