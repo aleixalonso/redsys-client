@@ -49,6 +49,17 @@ export type {
   Signer,
 } from "./signature/types";
 export type {
+  ChallengeNotification,
+  ThreeDSForm,
+  ThreeDSMethodNotification,
+} from "./threeds/forms";
+export {
+  createChallengeForm,
+  createThreeDSMethodForm,
+  parseChallengeNotification,
+  parseThreeDSMethodNotification,
+} from "./threeds/forms";
+export type {
   FetchTransportOptions,
   HttpRequest,
   HttpResponse,

@@ -19,6 +19,10 @@ import type {
 import { constantTimeEqual } from "./signature/compare";
 import { createSigner, DEFAULT_SIGNATURE_VERSION, isSignatureVersion } from "./signature/signer";
 import type { MerchantKey, MerchantParametersB64, SignatureVersion } from "./signature/types";
+import type { ThreeDSChallenge } from "./threeds/forms";
+
+export type { ThreeDSChallenge } from "./threeds/forms";
+
 import { createFetchTransport, type HttpResponse, type HttpTransport } from "./transport/http";
 import { createPaymentRequest, type PaymentRequest, REDSYS_REST_ENDPOINTS } from "./transport/rest";
 
@@ -91,14 +95,6 @@ export interface CardCheckInput {
   readonly card: CardData;
   readonly transactionType?: TransactionType;
   readonly emv3ds?: Emv3ds;
-}
-
-/** ACS challenge fields from Ds_EMV3DS. Manual §6.5.4, p.27. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
-export interface ThreeDSChallenge {
-  readonly acsURL: string;
-  readonly creq: string;
-  readonly protocolVersion: string;
-  readonly threeDSServerTransID?: string;
 }
 
 /** Decoded, signed Ds_* response parameters. Manual §3, pp.15–16. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
