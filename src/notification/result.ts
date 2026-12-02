@@ -2,6 +2,7 @@ import type { PaymentError } from "../errors";
 import type { OrderId } from "../merchant/order";
 import type { SignatureVersion } from "../signature/types";
 
+/** NotificationResult for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export type NotificationResult =
   | {
       readonly ok: true;
@@ -12,6 +13,7 @@ export type NotificationResult =
   | { readonly ok: false; readonly reason: "unsupported-version"; readonly version: string }
   | { readonly ok: false; readonly reason: "malformed"; readonly error: PaymentError };
 
+/** NotificationParameters for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export interface NotificationParameters {
   readonly Ds_Amount: string;
   readonly Ds_Order: OrderId;

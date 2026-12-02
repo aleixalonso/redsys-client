@@ -1,12 +1,38 @@
-export { PaymentError } from "./errors";
+export type {
+  CardCheckInput,
+  CardCheckResult,
+  CardData,
+  CofData,
+  PayMethod,
+  PaymentInput,
+  PaymentResponseParameters,
+  PaymentResult,
+  RedsysClient,
+  RedsysClientOptions,
+  ThreeDSChallenge,
+  TransactionInput,
+} from "./client";
+export { createRedsysClient, isAuthorisedResponse } from "./client";
+export {
+  InvalidResponseError,
+  PaymentError,
+  ResponseSignatureError,
+  SisError,
+  TransportError,
+} from "./errors";
 export { fromBase64 } from "./merchant/codec";
 export type { Clock, OrderId, RandomSource } from "./merchant/order";
 export { newOrderId, parseOrderId } from "./merchant/order";
 export type {
   AmountInCents,
+  CofType,
+  CurrencyCode,
+  Emv3ds,
   Emv3dsData,
   LegacyMerchantParameters,
   MerchantParameters,
+  ScaExemption,
+  TransactionType,
 } from "./merchant/parameters";
 export { toAmountInCents } from "./merchant/parameters";
 export type { NotificationParameters, NotificationResult } from "./notification/result";

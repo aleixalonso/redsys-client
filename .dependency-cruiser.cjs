@@ -26,7 +26,7 @@ module.exports = {
       severity: "error",
       from: {
         pathNot:
-          "^src/(merchant|notification|signature|transport)/|^src/(index|redsys)(\\.test)?\\.ts$",
+          "^src/(merchant|notification|signature|transport)/|^src/(index|redsys|client|portability)(\\.test)?\\.ts$",
       },
       to: { path: "^src/merchant/codec\\.ts$" },
     },

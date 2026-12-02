@@ -1,7 +1,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { createRedsysClient } from "./client";
+import { encodeMerchantParameters } from "./merchant/codec";
 import { parseOrderId } from "./merchant/order";
+import { toAmountInCents } from "./merchant/parameters";
+import { verifyNotification } from "./notification/verify";
 import { parseMerchantKey } from "./signature/key";
 import { createSigner } from "./signature/signer";
 import type { MerchantParametersB64 } from "./signature/types";
@@ -40,6 +44,44 @@ test("source stays portable and signing works without Node globals", async () =>
     expect(await createSigner("HMAC_SHA256_V1", key).sign(params, parseOrderId("1234567890"))).toBe(
       "Yx3zR6dIlm1GdJjKSBP9vX6qV-iedPxPSMnZGpUhfPI",
     );
+    const order = parseOrderId("1234567890");
+    const response = {
+      Ds_Order: order,
+      Ds_Amount: "100",
+      Ds_Response: "0000",
+      Ds_Currency: "978",
+      Ds_MerchantCode: "999008881",
+      Ds_TransactionType: "0",
+    };
+    const encoded = encodeMerchantParameters(response);
+    const signature = await createSigner("HMAC_SHA512_V2", key).sign(encoded, order);
+    const api = createRedsysClient({
+      merchantKey: key,
+      merchantCode: "999008881",
+      terminal: "001",
+      transport: {
+        send: async () => ({
+          status: 200,
+          headers: {},
+          body: JSON.stringify({
+            Ds_SignatureVersion: "HMAC_SHA512_V2",
+            Ds_MerchantParameters: encoded,
+            Ds_Signature: signature,
+          }),
+        }),
+      },
+    });
+    expect((await api.processPayment({ order, amount: toAmountInCents(100) })).outcome).toBe(
+      "authorised",
+    );
+    expect(
+      (
+        await verifyNotification(
+          { signatureVersion: "HMAC_SHA512_V2", merchantParameters: encoded, signature },
+          key,
+        )
+      ).ok,
+    ).toBe(true);
   } finally {
     globals["Buf" + "fer"] = saved;
   }

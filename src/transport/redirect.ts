@@ -8,17 +8,20 @@ import type {
   SignatureVersion,
 } from "../signature/types";
 
+/** REDSYS_ENDPOINTS for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/ */
 export const REDSYS_ENDPOINTS = {
   production: "https://sis.redsys.es/sis/realizarPago",
   test: "https://sis-t.redsys.es:25443/sis/realizarPago",
 } as const;
 
+/** RedirectOptions for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/ */
 export interface RedirectOptions {
   readonly merchantKey: MerchantKey;
   readonly version?: SignatureVersion;
   readonly endpoint?: string;
 }
 
+/** RedirectRequest for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/ */
 export interface RedirectRequest {
   readonly url: string;
   readonly method: "POST";
@@ -29,6 +32,7 @@ export interface RedirectRequest {
   };
 }
 
+/** createRedirectRequest for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/ */
 export async function createRedirectRequest(
   params: MerchantParameters,
   options: RedirectOptions,

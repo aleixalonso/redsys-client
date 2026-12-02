@@ -1,15 +1,19 @@
 import { PaymentError } from "../errors";
 
 declare const orderIdBrand: unique symbol;
+/** OrderId for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type OrderId = string & { readonly [orderIdBrand]: true };
 
+/** Clock for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export interface Clock {
   now(): number;
 }
+/** RandomSource for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export interface RandomSource {
   nextUint32(): number;
 }
 
+/** parseOrderId for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export function parseOrderId(value: string): OrderId {
   if (!/^\d{4}[0-9A-Za-z]{0,8}$/.test(value)) {
     throw new PaymentError(
@@ -20,6 +24,7 @@ export function parseOrderId(value: string): OrderId {
   return value as OrderId;
 }
 
+/** newOrderId for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export function newOrderId(clock: Clock, random: RandomSource): OrderId {
   // UTC month and day followed by eight uppercase base36 digits from one uint32 draw.
   const date = new Date(clock.now());
