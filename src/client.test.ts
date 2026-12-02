@@ -213,18 +213,18 @@ test("Bizum classifies signed RTP denial and missing response code", async () =>
   });
 });
 
-test.each(["", "347 000 000", "1234", "+1234567890123456"])(
+test.each([undefined, "", "347 000 000", "1234", "+1234567890123456"])(
   "Bizum rejects malformed mobile numbers before transport",
   async (mobileNumber) => {
     const send = vi.fn(fake().send);
     const result = await client({ send }).processBizum({
       order,
       amount: input.amount,
-      mobileNumber,
+      mobileNumber: mobileNumber as string,
     });
     expect(result).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
-    if (result.outcome === "error")
-      expect(result.error.message).not.toContain(mobileNumber || "1234");
+    if (result.outcome === "error" && mobileNumber)
+      expect(result.error.message).not.toContain(mobileNumber);
     expect(send).not.toHaveBeenCalled();
   },
 );

@@ -181,6 +181,40 @@ The client refuses a MOTO call without card data and one that carries `emv3ds`, 
 
 The client uses the lowercase `"moto"` flag listed in the parameter table. Redsys uses the same flag with transaction type `"1"` for MOTO preauthorisation, which this client does not yet expose. [Redsys MOTO guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/) · [Redsys input and output parameters](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/)
 
+## Bizum payments
+
+`processBizum` starts a REST Request to Pay (RTP). Ask the acquiring entity to enable Bizum on the terminal; the cardholder's bank must also support RTP. If the bank has no RTP support, Bizum is available only through redirection. Supply a mobile number with country prefix and a merchant notification URL unless the URL is configured on the terminal.
+
+```ts
+const result = await client.processBizum({
+  order,
+  amount,
+  mobileNumber: "+34700000000",
+  merchantUrl: "https://merchant.example/notifications",
+});
+if (result.outcome === "pending") {
+  // Wait for the signed payment notification before fulfilling the order.
+}
+```
+
+`pending` means Redsys accepted the RTP request, not that the cardholder paid. The final result arrives later by notification. REST integrations must support the TPV-managed authentication backup, including BIZ00233 and the `Ds_RtpBackupHtml` / `Ds_RtpBackupTemplate` response fields. The guide's test phone is `+34700000000`; use its amount table on p.18 to exercise the test outcomes. See [Operativa Bizum](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/) and the [Redsys Bizum integration guide, v2.6, §§4.2 and 9](https://pagosonline.redsys.es/download/2053/).
+
+## Apple Pay and Google Pay
+
+Enrol the wallet before sending tokens. For Apple Pay, load the merchant ID and PKCS8 private key in the TPV administration portal; the guide says this flow can run only in production (§3.3, p.23). For Google Pay, use `gateway: "redsys"` and the FUC as `gatewayMerchantId` in the Google Pay tokenization specification, and obtain Google production access.
+
+```ts
+const result = await client.processPayment({
+  order,
+  amount,
+  xpay: { origin: "Apple", type: "WEB", data: applePaymentDataHex },
+});
+```
+
+For Apple Pay, `data` is the hexadecimal encoding of the `paymentData` object; for Google Pay, it is Base64 encoding of `paymentMethodData` with `origin: "Android"`. The client passes `data` through verbatim. `xpay` also works with `preauthorize` and `createPaymentRequest`.
+
+The parameter workbook, “Parámetros de Entrada” rows 31–33, says `DS_XPAYORIGEN` contains the wallet and `DS_XPAYTYPE` contains `WEB`/`InApp`. The [Apple Pay guide §3.2.4](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/) and [Google Pay guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/) agree on the reverse mapping. This client follows the guides: `origin` sends `DS_XPAYTYPE` (`Apple` or `Google`, normalising `Android` to `Google`), while `type` sends `DS_XPAYORIGEN` (`WEB` or `InApp`). The `xpay` or `google` value in `Ds_Merchant_PayMethods` only forces the hosted redirection screen; it is not part of this client's `PayMethod` type.
+
 ## Dynamic Currency Conversion (DCC)
 
 DCC lets a cardholder choose a payment in the card's currency instead of the merchant's currency. Ask the acquiring entity to enable DCC on the TPV before using it. First check the card with `dcc: true`, show the returned offer to the cardholder, then echo its currency and decimal amount unchanged in the payment or preauthorisation request. Repeat the same `Ds_Merchant_DCC` object in every payment request in the flow, including the authorisation carrying EMV3DS authentication data and the `ChallengeResponse` confirmation (manual "Transacciones DCC con autenticación", p.34).
