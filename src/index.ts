@@ -36,8 +36,14 @@ export type {
 } from "./merchant/parameters";
 export { toAmountInCents } from "./merchant/parameters";
 export { isAuthorisedResponse } from "./merchant/response";
+export { parseRedirectNotification } from "./notification/redirect";
 export { parseRestNotification } from "./notification/rest";
-export type { NotificationParameters, NotificationResult } from "./notification/result";
+export type {
+  NotificationParameters,
+  NotificationResult,
+  NotificationVersion,
+} from "./notification/result";
+export { createSoapNotificationResponse, parseSoapNotification } from "./notification/soap";
 export type { NotificationEnvelope } from "./notification/verify";
 export { verifyNotification } from "./notification/verify";
 export { Redsys } from "./redsys";

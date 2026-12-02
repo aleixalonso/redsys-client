@@ -129,7 +129,7 @@ This is a flow across server requests, browser pages, and notification handlers,
 
 ## Notifications
 
-Give `parseRestNotification` the raw JSON request body or a parsed object and the merchant key. It checks the signed envelope before returning `parameters` and `outcome`. Match the verified order, amount, and merchant code to your records, then update the payment idempotently: Redsys may retry a notification. Manual §3, pp.15–16. SOAP and redirection notification parsers are [planned](docs/roadmap.md).
+Give `parseRestNotification` the raw JSON request body or a parsed object and the merchant key. It checks the signed envelope before returning `parameters` and `outcome`. Match the verified order, amount, and merchant code to your records, then update the payment idempotently: Redsys may retry a notification. Manual §3, pp.15–16. For legacy SOAP, see [SIS SOAP notifications](#sis-soap-notifications).
 
 ```ts
 const notice = await parseRestNotification(requestBody, merchantKey);
@@ -150,6 +150,68 @@ if (!notice.ok) {
 ```
 
 The fourth branch is the successful `ok: true` branch, with `outcome: "authorised" | "denied"`. The parser's failure reasons are `invalid-signature`, `unsupported-version`, and `malformed`. Manual §3, pp.15–16.
+
+For redirection, pass the raw `application/x-www-form-urlencoded` POST body sent to `Ds_Merchant_MerchantURL` to `parseRedirectNotification`. It also accepts a `URLSearchParams` or a map of the three posted fields. The verified result exposes the decoded `parameters` and `outcome`. Redirection manual RS.TE.CEL.MAN.0039 v4.2, [§7, pp.15–16](https://pagosonline.redsys.es/download/1735).
+
+```ts
+import { parseMerchantKey, parseRedirectNotification } from "redsys-client";
+
+const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
+
+async function handleNotification(request: Request) {
+  const requestBody = await request.text();
+  const notice = await parseRedirectNotification(requestBody, merchantKey);
+  if (notice.ok) {
+    const { Ds_Order, Ds_Response } = notice.parameters;
+    // Match Ds_Order to your records before applying the outcome.
+    console.log(Ds_Order, Ds_Response, notice.outcome);
+  }
+}
+```
+
+### SIS SOAP notifications
+
+For `InotificacionSIS.procesaNotificacionSIS`, pass either the raw SOAP request body or its decoded `XML` parameter to `parseSoapNotification`. Return the signed response string from the SOAP method. Match the verified order, amount, and merchant code to your records before recording the outcome. [Redirection manual §8.3, pp.44–47](https://canales.redsys.es/canales/ayuda/documentacion/Manual%20integracion%20para%20conexion%20por%20Redireccion.pdf).
+
+```ts
+import {
+  createSoapNotificationResponse,
+  parseMerchantKey,
+  parseSoapNotification,
+} from "redsys-client";
+
+const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
+
+// Invoke this from your SOAP service's procesaNotificacionSIS method.
+async function procesaNotificacionSIS(
+  xml: string,
+  recordPaymentOnce: (
+    order: string,
+    amount: string,
+    merchantCode: string,
+    outcome: "authorised" | "denied",
+  ) => Promise<boolean>,
+): Promise<string> {
+  const notice = await parseSoapNotification(xml, merchantKey);
+  if (!notice.ok) {
+    // Log notice.reason; an invalid signature may include notice.error.
+    return createSoapNotificationResponse("KO", merchantKey);
+  }
+  const { Ds_Order, Ds_Amount, Ds_MerchantCode } = notice.parameters;
+  const recorded = await recordPaymentOnce(Ds_Order, Ds_Amount, Ds_MerchantCode, notice.outcome);
+  return createSoapNotificationResponse(recorded ? "OK" : "KO", merchantKey);
+}
+```
+
+The HMAC key is the decoded merchant-key bytes, a library decision: the manual only says “la clave obtenida del módulo de administración.”
+
+The signature covers the literal `<Request>` element. Pre-formatting or re-serialising it invalidates the check.
+
+There is no Redsys reference vector; this SOAP path is verified against self-generated fixtures and has not been checked against a live SIS.
+
+The parser passes through the DTD's `Ds_CardCountry` field as declared (§8.3, p.44). The manual's own example uses `Ds_Card_Country` (§8.3, pp.44–46), which passes through as an extra `Ds_*` value.
+
+Return the response string from the SOAP method: KO or a missing/invalid answer voids the operation (9914/9913). [Manual §8.3, p.45](https://canales.redsys.es/canales/ayuda/documentacion/Manual%20integracion%20para%20conexion%20por%20Redireccion.pdf).
 
 ## Endpoints and test data
 
