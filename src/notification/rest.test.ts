@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { PaymentError } from "../errors";
 import { bytesToBase64, encodeMerchantParameters } from "../merchant/codec";
 import { parseOrderId } from "../merchant/order";
 import { parseMerchantKey } from "../signature/key";
@@ -47,11 +48,11 @@ test("signed JSON notification classifies authorised and denied response codes",
     outcome: "authorised",
     parameters: { Ds_Response: "0000", Ds_Order: order },
   });
-  const denied = await signed({ ...parameters, Ds_Response: "0190" });
+  const denied = await signed({ ...parameters, Ds_Response: "190", Ds_TransactionType: "0" });
   expect(await parseRestNotification(JSON.stringify(denied), key)).toMatchObject({
     ok: true,
     outcome: "denied",
-    parameters: { Ds_Response: "0190" },
+    parameters: { Ds_Response: "190", Ds_TransactionType: "0" },
   });
 });
 
@@ -105,6 +106,22 @@ test("malformed JSON and missing signature resolve to malformed", async () => {
   });
 });
 
+test.each([
+  ["numeric signature version", { Ds_SignatureVersion: 1 }],
+  ["null merchant parameters", { Ds_MerchantParameters: null }],
+  ["object signature", { Ds_Signature: {} }],
+  ["missing signature version", { Ds_SignatureVersion: undefined }],
+])("%s resolves to a typed malformed failure", async (_case, replacement) => {
+  const envelope: Record<string, unknown> = { ...(await signed()), ...replacement };
+  if ("Ds_SignatureVersion" in replacement && replacement.Ds_SignatureVersion === undefined)
+    delete envelope.Ds_SignatureVersion;
+  const result = await parseRestNotification(envelope, key);
+  expect(result).toMatchObject({ ok: false, reason: "malformed" });
+  if (result.ok || result.reason !== "malformed") throw new Error("Expected malformed result");
+  expect(result.error).toBeInstanceOf(PaymentError);
+  expect(result.error.code).toBe("malformed-parameters");
+});
+
 test.each(["[]", '"x"', "null"])("non-object JSON %s resolves to malformed", async (body) => {
   expect(await parseRestNotification(body, key)).toMatchObject({ ok: false, reason: "malformed" });
 });
@@ -131,6 +148,7 @@ test("refund and cancellation notifications use their transaction-specific respo
   expect(await parseRestNotification(refund, key)).toMatchObject({
     ok: true,
     outcome: "authorised",
+    parameters: { Ds_Response: "900", Ds_TransactionType: "3" },
   });
   expect(await parseRestNotification(cancellation, key)).toMatchObject({
     ok: true,

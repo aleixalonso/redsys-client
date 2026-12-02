@@ -1,7 +1,6 @@
 import { PaymentError } from "../errors";
 import { decodeMerchantParameters, normalizeBase64 } from "../merchant/codec";
 import { parseOrderId } from "../merchant/order";
-import type { TransactionType } from "../merchant/parameters";
 import { isAuthorisedResponse } from "../merchant/response";
 import { constantTimeEqual } from "../signature/compare";
 import { createSigner, isSignatureVersion } from "../signature/signer";
@@ -81,10 +80,7 @@ export async function verifyNotification(
     return {
       ok: true,
       version,
-      outcome: isAuthorisedResponse(
-        decoded.value.Ds_Response,
-        decoded.value.Ds_TransactionType as TransactionType,
-      )
+      outcome: isAuthorisedResponse(decoded.value.Ds_Response, decoded.value.Ds_TransactionType)
         ? "authorised"
         : "denied",
       parameters: { ...decoded.value, Ds_Order: order },

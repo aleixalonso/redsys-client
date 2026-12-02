@@ -33,11 +33,22 @@ export async function parseRestNotification(
       }
     }
     if (!record(value)) throw new Error("Notification body must be an object");
+    if (
+      typeof value.Ds_SignatureVersion !== "string" ||
+      typeof value.Ds_MerchantParameters !== "string" ||
+      typeof value.Ds_Signature !== "string"
+    ) {
+      return {
+        ok: false,
+        reason: "malformed",
+        error: new PaymentError("malformed-parameters", "REST notification envelope is malformed"),
+      };
+    }
     return await verifyNotification(
       {
-        signatureVersion: value.Ds_SignatureVersion as string,
-        merchantParameters: value.Ds_MerchantParameters as string,
-        signature: value.Ds_Signature as string,
+        signatureVersion: value.Ds_SignatureVersion,
+        merchantParameters: value.Ds_MerchantParameters,
+        signature: value.Ds_Signature,
       },
       merchantKey,
     );

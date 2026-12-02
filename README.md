@@ -17,6 +17,8 @@ npm install redsys-client
 
 ## Quick start: a REST payment
 
+An EEA-issued card will normally require EMV3DS, so production payments follow the walkthrough below; this quick start shows the redirect-free REST call path.
+
 Run this on the server. Keep the merchant key and card data out of logs. This example uses public sandbox credentials and a sandbox card. `AmountInCents` is in minor units; `OrderId` must start with four digits and contain 4–12 characters. [Redsys parameters](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/)
 
 ```ts
@@ -63,16 +65,19 @@ This is a flow across server requests, browser pages, and notification handlers,
    const { protocolVersion, threeDSServerTransID, threeDSMethodURL, psd2 } = checked;
    ```
 
-2. **Run 3DSMethod in the browser when a URL is returned.** The server prepares `createThreeDSMethodForm({ threeDSMethodURL, threeDSServerTransID, threeDSMethodNotificationURL })`; render its `action`, `method`, `enctype`, and `fields` as a form targeting a hidden iframe. The issuer POSTs `threeDSMethodData` to your `threeDSMethodNotificationURL`. Wait at most 10 seconds, then call `parseThreeDSMethodNotification(body)` in that server handler. Use its `threeDSMethodCompletion` as `threeDSCompInd` (`"Y"`, `"N"`, or `"U"`); use `"N"` on timeout and `"U"` when there was no method URL. Reject a parser failure. Manual §6.5.2, p.24.
+2. **Run 3DSMethod in the browser when a URL is returned.** The server prepares `createThreeDSMethodForm({ threeDSMethodURL, threeDSServerTransID, threeDSMethodNotificationURL })`; render its `action`, `method`, `enctype`, and `fields` as a form targeting a hidden iframe. The issuer POSTs `threeDSMethodData` to your `threeDSMethodNotificationURL`. Wait at most 10 seconds, then call `parseThreeDSMethodNotification(body)` in that server handler. Use its `threeDSMethodCompletion` as `threeDSCompInd` (`"Y"`, `"N"`, or `"U"`). When `threeDSMethodURL` is absent, send `threeDSCompInd = "N"`; use `"N"` on timeout and `"U"` only when the completion value is genuinely unknown from a malformed or incomplete notification. Reject a parser failure. Manual §6.5.2, p.24.
 
    ```ts
    const methodForm = threeDSMethodURL
      ? createThreeDSMethodForm({ threeDSMethodURL, threeDSServerTransID, threeDSMethodNotificationURL })
      : undefined;
-   // In the callback handler:
+   let threeDSCompInd: "Y" | "N" | "U" = "N"; // Also use "N" after a 10-second timeout.
+   // In the callback handler, when a method URL was returned:
    const methodNotice = parseThreeDSMethodNotification(body);
    if (!methodNotice.ok) throw methodNotice.error;
-   const threeDSCompInd = methodNotice.value.threeDSMethodCompletion;
+   threeDSCompInd = methodNotice.value.threeDSMethodCompletion === "unknown"
+     ? "U"
+     : methodNotice.value.threeDSMethodCompletion;
    ```
 
 3. **Request authentication on the server.** Send the browser facts to your server and call `client.processPayment` with the same `order`, `amount`, and `card`. REST needs all the browser fields below in `emv3ds`; set `threeDSInfo: "AuthenticationData"`, the identifiers from step 1, the completion indicator from step 2, and a public HTTPS `notificationURL` for the ACS result. Manual §6.5.3, pp.25–27.
@@ -146,7 +151,7 @@ if (!notice.ok) {
 
 The fourth branch is the successful `ok: true` branch, with `outcome: "authorised" | "denied"`. The parser's failure reasons are `invalid-signature`, `unsupported-version`, and `malformed`. Manual §3, pp.15–16.
 
-## Sandbox
+## Endpoints and test data
 
 | Integration        | Test                                                        | Production                                          |
 | ------------------ | ----------------------------------------------------------- | --------------------------------------------------- |
@@ -203,7 +208,6 @@ These SIS code descriptions come from _Parámetros xlsx, hoja Errores SIS_; see 
 | `0000–0099`         | Authorised payment or preauthorisation.                |
 | `900`               | Authorised refund or confirmation.                     |
 | `400`               | Authorised cancellation.                               |
-| `0190`              | Denied payment in the test fixtures.                   |
 | `172`, `173`, `174` | Sandbox denial codes selected by CVV or amount suffix. |
 | Other values        | Denied for the requested transaction type.             |
 

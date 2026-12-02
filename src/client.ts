@@ -323,7 +323,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
       return isAuthorisedResponse(
         responseCode,
         typeof value.Ds_TransactionType === "string"
-          ? (value.Ds_TransactionType as TransactionType)
+          ? value.Ds_TransactionType
           : parameters.Ds_Merchant_TransactionType,
       )
         ? { outcome: "authorised", version: response.version, parameters: decoded }
