@@ -62,7 +62,7 @@ Every item below lists its planned public signature so the owner can approve or 
 | Capability | Redsys label | Status | Planned signature |
 | --- | --- | --- | --- |
 | REST JSON | REST JSON | shipped in 3.0.0 | `parseRestNotification(body, merchantKey): Promise<NotificationResult>` |
-| Redirection POST (form) | Redirección POST (form) | next | `parseRedirectNotification(body, merchantKey): Promise<NotificationResult>` |
+| Redirection POST (form) | Redirección POST (form) | shipped in 3.1.0 | `parseRedirectNotification(body, merchantKey): Promise<NotificationResult>` |
 | SOAP | SOAP | next | `parseSoapNotification(xml, merchantKey): Promise<NotificationResult>` |
 
 SOAP needs a small XML reader written in-house because the package has zero runtime dependencies.

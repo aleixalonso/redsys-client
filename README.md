@@ -129,7 +129,7 @@ This is a flow across server requests, browser pages, and notification handlers,
 
 ## Notifications
 
-Give `parseRestNotification` the raw JSON request body or a parsed object and the merchant key. It checks the signed envelope before returning `parameters` and `outcome`. Match the verified order, amount, and merchant code to your records, then update the payment idempotently: Redsys may retry a notification. Manual §3, pp.15–16. SOAP and redirection notification parsers are [planned](docs/roadmap.md).
+Give `parseRestNotification` the raw JSON request body or a parsed object and the merchant key. It checks the signed envelope before returning `parameters` and `outcome`. Match the verified order, amount, and merchant code to your records, then update the payment idempotently: Redsys may retry a notification. Manual §3, pp.15–16. The SOAP notification parser is [planned](docs/roadmap.md).
 
 ```ts
 const notice = await parseRestNotification(requestBody, merchantKey);
@@ -150,6 +150,24 @@ if (!notice.ok) {
 ```
 
 The fourth branch is the successful `ok: true` branch, with `outcome: "authorised" | "denied"`. The parser's failure reasons are `invalid-signature`, `unsupported-version`, and `malformed`. Manual §3, pp.15–16.
+
+For redirection, pass the raw `application/x-www-form-urlencoded` POST body sent to `Ds_Merchant_MerchantURL` to `parseRedirectNotification`. It also accepts a `URLSearchParams` or a map of the three posted fields. The verified result exposes the decoded `parameters` and `outcome`. Redirection manual RS.TE.CEL.MAN.0039 v4.2, [§7, pp.15–16](https://pagosonline.redsys.es/download/1735).
+
+```ts
+import { parseMerchantKey, parseRedirectNotification } from "redsys-client";
+
+const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
+
+async function handleNotification(request: Request) {
+  const requestBody = await request.text();
+  const notice = await parseRedirectNotification(requestBody, merchantKey);
+  if (notice.ok) {
+    const { Ds_Order, Ds_Response } = notice.parameters;
+    // Match Ds_Order to your records before applying the outcome.
+    console.log(Ds_Order, Ds_Response, notice.outcome);
+  }
+}
+```
 
 ## Endpoints and test data
 
