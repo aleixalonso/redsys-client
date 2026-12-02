@@ -160,6 +160,20 @@ export interface RedsysClient {
     options?: { endpoint?: string },
   ): Promise<PaymentRequest>;
   processPayment(input: PaymentInput): Promise<PaymentResult>;
+  /**
+   * Authorise an unauthenticated mail order or telephone order payment. Redsys returns
+   * Ds_SecurePayment as "0". The merchant transcribes the card data within its PCI DSS scope.
+   * The acquiring bank must enable manual operations on the TPV and the merchant settings
+   * must allow card data capture.
+   * A missing `card`, or a supplied `emv3ds`, returns a `malformed-parameters` error before any request is sent.
+   *
+   * Uses lowercase "moto" as listed in the parameter table. MOTO preauthorisation uses
+   * the same flag with transaction type "1" and is not exposed by this client yet.
+   *
+   * https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/
+   * https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/
+   */
+  processMotoPayment(input: PaymentInput): Promise<PaymentResult>;
   preauthorize(input: PaymentInput): Promise<PaymentResult>;
   confirm(input: TransactionInput): Promise<PaymentResult>;
   refund(input: TransactionInput): Promise<PaymentResult>;
@@ -346,6 +360,21 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         endpoint: override?.endpoint ?? processEndpoint,
       }),
     processPayment: (input) => payment(paymentParameters(input, "0")),
+    async processMotoPayment(input) {
+      if (!input.card) {
+        return {
+          outcome: "error",
+          error: new PaymentError("malformed-parameters", "MOTO payments require card data"),
+        };
+      }
+      if (input.emv3ds !== undefined) {
+        return {
+          outcome: "error",
+          error: new PaymentError("malformed-parameters", "MOTO payments do not accept EMV3DS"),
+        };
+      }
+      return payment({ ...paymentParameters(input, "0"), Ds_Merchant_DirectPayment: "moto" });
+    },
     preauthorize: (input) => payment(paymentParameters(input, "1")),
     confirm: (input) => payment(transactionParameters(input, "2")),
     refund: (input) => payment(transactionParameters(input, "3")),

@@ -127,6 +127,60 @@ This is a flow across server requests, browser pages, and notification handlers,
    });
    ```
 
+## inSite payments
+
+In the browser, load Redsys `redsysV3.js` and show its Redsys-hosted card iframes. Configure the allowed inSite domains in the merchant portal, then use `storeIdOper` to receive the operation id after the cardholder enters their card. Keep the same order used to generate that id. The id is valid for 30 minutes. The library never sees the card number, expiry or CVV. [Manual Integración inSite §8, pp.21–22](https://pagosonline.redsys.es/download/1751); [inSite developer guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-insite/).
+
+On the server, create the signed REST request with the operation id and send it to the returned URL. `createInSiteRequest` prepares the request; it does not send it. The merchant parameters use `Ds_Merchant_IdOper` in place of card data.
+
+```ts
+import {
+  createInSiteRequest,
+  parseMerchantKey,
+  parseOrderId,
+  toAmountInCents,
+} from "redsys-client";
+
+const request = await createInSiteRequest(
+  {
+    order: parseOrderId("1234567890"), // The order used to generate idOper.
+    amount: toAmountInCents(100),
+    idOper, // Received from storeIdOper and sent to your server.
+  },
+  {
+    merchantKey: parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7"),
+    merchantCode: "999008881",
+    terminal: "001",
+    environment: "test",
+  },
+);
+const response = await fetch(request.url, {
+  method: request.method,
+  headers: request.headers,
+  body: JSON.stringify(request.body),
+});
+```
+
+For the inSite EMV3DS card-data step in [§10.1.1, p.24](https://pagosonline.redsys.es/download/1751), pass `emv3ds: { threeDSInfo: "CardData" }` in the input and set `endpoint: REDSYS_REST_ENDPOINTS[environment].initiate` in the options. Later authentication and challenge requests also carry the operation id instead of card fields.
+
+## MOTO payments
+
+Mail order and telephone order (MOTO) payments serve call centres and mail-order merchants where the cardholder is not present; the merchant transcribes the card data and must handle it inside its PCI DSS scope. Ask your acquiring entity to enable manual operations (Operación Manual) on the TPV and configure the merchant portal to allow card data capture.
+
+MOTO payments are unauthenticated and Redsys returns `Ds_SecurePayment` as `"0"`. On the server, use the configured REST client to authorise a payment:
+
+```ts
+const result = await client.processMotoPayment({
+  order,
+  amount,
+  card: { pan, expiryDate, cvv2 },
+});
+```
+
+The client refuses a MOTO call without card data and one that carries `emv3ds`, returning a `malformed-parameters` error before any request is sent.
+
+The client uses the lowercase `"moto"` flag listed in the parameter table. Redsys uses the same flag with transaction type `"1"` for MOTO preauthorisation, which this client does not yet expose. [Redsys MOTO guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/) · [Redsys input and output parameters](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/)
+
 ## Notifications
 
 Give `parseRestNotification` the raw JSON request body or a parsed object and the merchant key. It checks the signed envelope before returning `parameters` and `outcome`. Match the verified order, amount, and merchant code to your records, then update the payment idempotently: Redsys may retry a notification. Manual §3, pp.15–16. For legacy SOAP, see [SIS SOAP notifications](#sis-soap-notifications).

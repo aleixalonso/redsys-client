@@ -64,6 +64,8 @@ export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_Amount: AmountInCents;
   readonly Ds_Merchant_Currency: CurrencyCode;
   readonly Ds_Merchant_Order: OrderId;
+  /** Operation id from Redsys-hosted inSite iframes. Manual Integración inSite §8.1, p.21. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-insite/ */
+  readonly Ds_Merchant_IdOper?: string;
   readonly Ds_Merchant_MerchantURL?: string;
   readonly Ds_Merchant_UrlOK?: string;
   readonly Ds_Merchant_UrlKO?: string;
@@ -79,7 +81,8 @@ export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_TransactionDate?: string;
   readonly Ds_Merchant_Identifier?: string;
   readonly Ds_Merchant_Group?: string;
-  readonly Ds_Merchant_DirectPayment?: "true" | "false";
+  /** Use "true" to request an unauthenticated operation, "false" to disable direct payment, or "moto" to identify a MOTO payment. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/ */
+  readonly Ds_Merchant_DirectPayment?: "true" | "false" | "moto";
   readonly Ds_Merchant_PayMethods?: "z" | "p" | "C";
   readonly Ds_Merchant_Excep_SCA?: ScaExemption;
   readonly Ds_Merchant_Cof_Ini?: "S" | "N";

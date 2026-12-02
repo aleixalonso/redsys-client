@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createRedsysClient } from "./client";
 import {
   base64ToBytes,
@@ -92,6 +92,46 @@ test("authorised, denied and challenge responses classify after signature verifi
   expect(challenge).toMatchObject({
     outcome: "challengeRequired",
     challenge: { acsURL: "https://acs.test", creq: "abc" },
+  });
+});
+
+test("MOTO sends signed card parameters to the process endpoint and classifies approval", async () => {
+  const api = client(
+    fake({ ...responseParameters, Ds_SecurePayment: "0" }, 200, (request, parameters) => {
+      expect(request.url).toBe(REDSYS_REST_ENDPOINTS.test.process);
+      expect(parameters).toMatchObject({
+        Ds_Merchant_TransactionType: "0",
+        Ds_Merchant_DirectPayment: "moto",
+        Ds_Merchant_Pan: input.card.pan,
+        Ds_Merchant_ExpiryDate: input.card.expiryDate,
+        Ds_Merchant_CVV2: input.card.cvv2,
+      });
+      expect(parameters).not.toHaveProperty("Ds_Merchant_EMV3DS");
+    }),
+  );
+  expect(await api.processMotoPayment(input)).toMatchObject({
+    outcome: "authorised",
+    parameters: { Ds_Response: "0000", Ds_SecurePayment: "0" },
+  });
+});
+
+test.each([
+  ["missing card", { order, amount: input.amount }],
+  ["supplied EMV3DS", { ...input, emv3ds: { threeDSInfo: "CardData" as const } }],
+] as const)("MOTO rejects %s without calling the transport", async (_reason, invalidInput) => {
+  const send = vi.fn(fake().send);
+  expect(await client({ send }).processMotoPayment(invalidInput)).toMatchObject({
+    outcome: "error",
+    error: { code: "malformed-parameters" },
+  });
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("MOTO classifies a signed denial", async () => {
+  const api = client(fake({ ...responseParameters, Ds_Response: "0190", Ds_SecurePayment: "0" }));
+  expect(await api.processMotoPayment(input)).toMatchObject({
+    outcome: "denied",
+    responseCode: "0190",
   });
 });
 
