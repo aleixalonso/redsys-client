@@ -1,4 +1,6 @@
 export type {
+  BizumInput,
+  BizumScaExemption,
   CardCheckInput,
   CardCheckResult,
   CardData,

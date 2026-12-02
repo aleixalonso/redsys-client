@@ -116,6 +116,57 @@ test("MOTO sends signed card parameters to the process endpoint and classifies a
   });
 });
 
+test("Bizum signs an RTP request and treats accepted initiation as pending", async () => {
+  const result = await client(
+    fake(
+      { ...responseParameters, Ds_Response: "9998", Ds_RtpResponse: "BIZ00000" },
+      200,
+      (request, parameters) => {
+        expect(request.url).toBe(REDSYS_REST_ENDPOINTS.test.rtp);
+        expect(parameters).toMatchObject({
+          Ds_Merchant_TransactionType: "0",
+          Ds_Merchant_PayMethods: "z",
+          Ds_Merchant_Bizum_MobileNumber: "+34700000000",
+          Ds_Merchant_MerchantURL: "https://merchant.test/notify",
+        });
+      },
+    ),
+  ).processBizum({
+    order,
+    amount: input.amount,
+    mobileNumber: "+34700000000",
+    merchantUrl: "https://merchant.test/notify",
+  });
+  expect(result).toMatchObject({ outcome: "pending", parameters: { Ds_RtpResponse: "BIZ00000" } });
+});
+
+test("Bizum classifies signed RTP denial and missing response code", async () => {
+  const bizum = { order, amount: input.amount, mobileNumber: "+34700000000" };
+  expect(
+    await client(fake({ ...responseParameters, Ds_RtpResponse: "BIZ00009" })).processBizum(bizum),
+  ).toMatchObject({ outcome: "denied", responseCode: "BIZ00009" });
+  expect(await client(fake(responseParameters)).processBizum(bizum)).toMatchObject({
+    outcome: "error",
+    error: { code: "invalid-response" },
+  });
+});
+
+test.each(["", "347 000 000", "1234", "+1234567890123456"])(
+  "Bizum rejects malformed mobile numbers before transport",
+  async (mobileNumber) => {
+    const send = vi.fn(fake().send);
+    const result = await client({ send }).processBizum({
+      order,
+      amount: input.amount,
+      mobileNumber,
+    });
+    expect(result).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
+    if (result.outcome === "error")
+      expect(result.error.message).not.toContain(mobileNumber || "1234");
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
 test.each([
   ["missing card", { order, amount: input.amount }],
   ["supplied EMV3DS", { ...input, emv3ds: { threeDSInfo: "CardData" as const } }],
