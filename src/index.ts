@@ -1,4 +1,15 @@
-export * from "./redsys";
-export * from "./types";
-
-export { fromBase64 } from "./utils";
+export { Redsys } from "./redsys";
+export { fromBase64 } from "./merchant/codec";
+export type { SignatureVersion, MerchantKey, MerchantParametersB64, SignatureB64, Signer } from "./signature/types";
+export { parseMerchantKey } from "./signature/key";
+export { createSigner, DEFAULT_SIGNATURE_VERSION } from "./signature/signer";
+export type { MerchantParameters, LegacyMerchantParameters, AmountInCents, Emv3dsData } from "./merchant/parameters";
+export { toAmountInCents } from "./merchant/parameters";
+export type { OrderId, Clock, RandomSource } from "./merchant/order";
+export { parseOrderId, newOrderId } from "./merchant/order";
+export { createRedirectRequest, REDSYS_ENDPOINTS } from "./transport/redirect";
+export type { RedirectRequest } from "./transport/redirect";
+export { verifyNotification } from "./notification/verify";
+export type { NotificationEnvelope } from "./notification/verify";
+export type { NotificationResult, NotificationParameters } from "./notification/result";
+export { PaymentError } from "./errors";
