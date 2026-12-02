@@ -41,6 +41,10 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          # semantic-release pushes its own notes ref; a shallow clone makes that push fail with
+          # "missing necessary objects", aborting the release before npm publish.
+          fetch-depth: 0
 
       - name: Use Node.js
         uses: actions/setup-node@v4
