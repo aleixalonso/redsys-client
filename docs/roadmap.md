@@ -36,7 +36,7 @@ Every item below lists its planned public signature so the owner can approve or 
 | Capability | Redsys label | Status | Planned signature |
 | --- | --- | --- | --- |
 | DCC | DCC | shipped in 3.3.0 | `checkCard({ ..., dcc: true })` returning `dcc?: DccInfo`, and `processPayment({ ..., dcc: { currency, amount } })` |
-| CIT tokenisation | Tokenización CIT | next | `client.tokenize(input: TokenizationInput): Promise<TokenizationResult>` and `client.chargeToken(input: TokenPaymentInput): Promise<PaymentResult>` |
+| CIT tokenisation | Tokenización CIT | shipped in 3.3.0 | `client.tokenize(input: TokenizationInput): Promise<TokenizationResult>` and `client.chargeToken(input: TokenPaymentInput): Promise<PaymentResult>` |
 | MIT tokenisation | Tokenización MIT | later | `client.chargeMit(input: MitPaymentInput): Promise<PaymentResult>` with `Ds_Merchant_Excep_SCA: "MIT"` plus the COF fields |
 | 3RI / OTA | 3RI / OTA | later | `emv3ds: { threeDSRequestorAuthenticationInd, threeDSRequestorPriorAuthenticationInfo }` |
 

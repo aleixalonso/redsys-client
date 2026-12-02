@@ -200,6 +200,31 @@ if (check.outcome === "ok" && check.dcc) {
 
 If the SIS omits `Ds_DCC` or sends `{ dataDCC: "No se aplica DCC" }`, the check has no `dcc` offer. The SIS checks the selection against the offer and can return SIS0349 or SIS0350 for mismatched DCC data. The response exposes `Ds_Currency_DCC`, `Ds_Amount_DCC`, `Ds_CurrencyName_DCC`, `Ds_Markup_DCC`, `Ds_ExchangeRate_DCC`, `Ds_ExchangeRateBCE_DCC`, and `Ds_PercentageOverBCE_DCC` as sent, including percent encoding. In the offer, `markUp` may arrive as `"0.03"` or `0.03`; `cambioBCE` may contain a comma or a period. The client exposes both as strings without recalculation. For a refund, Redsys recalculates the exchange rate at refund time, so the returned amount may differ. [Redsys DCC guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/operativa-dcc/)
 
+## CIT tokenisation
+
+Redsys describes two ways to store a card for later cardholder initiated transactions: a Redsys-managed reference, used here, or merchant-managed card storage, which requires PCI DSS compliance. CIT operations require SCA under PSD2, so pass `emv3ds` or an applicable `excepSca` with `tokenize`. Store the returned `transactionId` and `expiryDate` with the card reference. The token is a card reference and must not be logged.
+
+```ts
+const first = await client.tokenize({
+  order,
+  amount,
+  card,
+  cofType: "R",
+  emv3ds: { threeDSInfo: "CardData" },
+});
+if (first.outcome === "tokenized") {
+  // Store first.token, first.transactionId, and first.expiryDate securely.
+  const next = await client.chargeToken({
+    token: first.token,
+    order: nextOrder,
+    amount: nextAmount,
+    cof: { txnid: first.transactionId, type: "R" },
+  });
+}
+```
+
+`cofType` carries a Redsys COF type such as `"R"` for recurring or `"I"` for instalments; the client forwards the supplied value. Redsys-managed tokenisation needs no activation. Receiving `Ds_Card_Number` or `Ds_Card_Last4` requires the acquiring entity to configure card-data return. To share references between merchants, ask the entity to create a merchant grouping and pass its identifier as `cof.group` on `chargeToken`. Redsys documents deactivation with `Ds_Merchant_TransactionType: "44"`; this client does not expose that operation. [Redsys tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/) · [CIT tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/)
+
 ## Notifications
 
 Give `parseRestNotification` the raw JSON request body or a parsed object and the merchant key. It checks the signed envelope before returning `parameters` and `outcome`. Match the verified order, amount, and merchant code to your records, then update the payment idempotently: Redsys may retry a notification. Manual §3, pp.15–16. For legacy SOAP, see [SIS SOAP notifications](#sis-soap-notifications).

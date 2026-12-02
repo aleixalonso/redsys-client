@@ -8,6 +8,7 @@ import {
 import { parseOrderId } from "./merchant/order";
 import { toAmountInCents } from "./merchant/parameters";
 import { isAuthorisedResponse } from "./merchant/response";
+import { parseCardToken } from "./merchant/token";
 import { parseMerchantKey } from "./signature/key";
 import { createSigner } from "./signature/signer";
 import type { HttpRequest, HttpTransport } from "./transport/http";
@@ -292,6 +293,132 @@ test("payment and preauthorisation echo the DCC selection and surface response f
       parameters: { Ds_Markup_DCC: "3.0%25", Ds_ExchangeRateBCE_DCC: "1,136092" },
     });
   }
+});
+
+test("tokenize sends initial CIT fields and returns the verified card reference", async () => {
+  const token = "0123456789ABCDEF0123456789ABCDEF01234567";
+  const api = client(
+    fake(
+      {
+        ...responseParameters,
+        Ds_Merchant_Identifier: token,
+        Ds_Merchant_Cof_Txnid: "transaction-id",
+        Ds_ExpiryDate: "2812",
+        Ds_Card_Number: "454881******0003",
+        Ds_Card_Last4: "0003",
+      },
+      200,
+      (request, parameters) => {
+        expect(request.url).toBe(REDSYS_REST_ENDPOINTS.test.process);
+        expect(parameters).toMatchObject({
+          Ds_Merchant_TransactionType: "0",
+          Ds_Merchant_Identifier: "REQUIRED",
+          Ds_Merchant_Cof_Ini: "S",
+          Ds_Merchant_Cof_Type: "R",
+          Ds_Merchant_Pan: input.card.pan,
+          Ds_Merchant_ExpiryDate: input.card.expiryDate,
+          Ds_Merchant_CVV2: input.card.cvv2,
+          Ds_Merchant_Excep_SCA: "TRA",
+          Ds_Merchant_EMV3DS: { threeDSInfo: "CardData" },
+        });
+      },
+    ),
+  );
+  expect(
+    await api.tokenize({
+      ...input,
+      cofType: "R",
+      excepSca: "TRA",
+      emv3ds: { threeDSInfo: "CardData" },
+    }),
+  ).toMatchObject({
+    outcome: "tokenized",
+    token: parseCardToken(token),
+    transactionId: "transaction-id",
+    expiryDate: "2812",
+    cardLast4: "0003",
+    cardNumber: "454881******0003",
+  });
+});
+
+test("tokenize preserves denial and challenge classification", async () => {
+  expect(
+    await client(fake({ ...responseParameters, Ds_Response: "0190" })).tokenize(input),
+  ).toMatchObject({ outcome: "denied", responseCode: "0190" });
+  expect(
+    await client(
+      fake({
+        ...responseParameters,
+        Ds_EMV3DS: { threeDSInfo: "ChallengeRequest", acsURL: "https://acs.test", creq: "abc" },
+      }),
+    ).tokenize(input),
+  ).toMatchObject({ outcome: "challengeRequired", challenge: { creq: "abc" } });
+});
+
+test("tokenize rejects missing card before transport and missing or malformed issued references after approval", async () => {
+  const send = vi.fn(fake().send);
+  expect(
+    await client({ send }).tokenize({ order, amount: input.amount } as Parameters<
+      ReturnType<typeof client>["tokenize"]
+    >[0]),
+  ).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
+  expect(send).not.toHaveBeenCalled();
+  for (const reference of [undefined, "bad-reference"]) {
+    expect(
+      await client(
+        fake({
+          ...responseParameters,
+          ...(reference ? { Ds_Merchant_Identifier: reference } : {}),
+        }),
+      ).tokenize(input),
+    ).toMatchObject({ outcome: "error", error: { code: "invalid-response" } });
+  }
+});
+
+test("chargeToken sends reference without card fields and uses payment classification", async () => {
+  const token = parseCardToken("0123456789ABCDEF0123456789ABCDEF01234567");
+  const api = client(
+    fake(responseParameters, 200, (request, parameters) => {
+      expect(request.url).toBe(REDSYS_REST_ENDPOINTS.test.process);
+      expect(parameters).toMatchObject({
+        Ds_Merchant_Identifier: token,
+        Ds_Merchant_Cof_Txnid: "tx",
+        Ds_Merchant_Cof_Type: "R",
+        Ds_Merchant_Group: "group",
+      });
+      expect(parameters).not.toHaveProperty("Ds_Merchant_Pan");
+      expect(parameters).not.toHaveProperty("Ds_Merchant_ExpiryDate");
+      expect(parameters).not.toHaveProperty("Ds_Merchant_CVV2");
+    }),
+  );
+  expect(
+    await api.chargeToken({
+      token,
+      order,
+      amount: input.amount,
+      cof: { txnid: "tx", type: "R", group: "group" },
+    }),
+  ).toMatchObject({ outcome: "authorised" });
+  expect(
+    await client(fake({ ...responseParameters, Ds_Response: "0190" })).chargeToken({
+      token,
+      order,
+      amount: input.amount,
+    }),
+  ).toMatchObject({ outcome: "denied", responseCode: "0190" });
+});
+
+test("chargeToken rejects malformed references without sending or echoing them", async () => {
+  const send = vi.fn(fake().send);
+  const value = "bad-reference";
+  const result = await client({ send }).chargeToken({
+    token: value as ReturnType<typeof parseCardToken>,
+    order,
+    amount: input.amount,
+  });
+  expect(result).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
+  if (result.outcome === "error") expect(result.error.message).not.toContain(value);
+  expect(send).not.toHaveBeenCalled();
 });
 
 test("SIS, HTTP and network failures return typed errors", async () => {
