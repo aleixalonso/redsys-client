@@ -64,6 +64,8 @@ export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_Amount: AmountInCents;
   readonly Ds_Merchant_Currency: CurrencyCode;
   readonly Ds_Merchant_Order: OrderId;
+  /** Operation id from Redsys-hosted inSite iframes. Manual Integración inSite §8.1, p.21. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-insite/ */
+  readonly Ds_Merchant_IdOper?: string;
   readonly Ds_Merchant_MerchantURL?: string;
   readonly Ds_Merchant_UrlOK?: string;
   readonly Ds_Merchant_UrlKO?: string;
