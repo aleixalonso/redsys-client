@@ -197,7 +197,7 @@ if (result.outcome === "pending") {
 }
 ```
 
-`pending` means Redsys accepted the RTP request, not that the cardholder paid. The final result arrives later by notification. REST integrations must support the TPV-managed authentication backup, including BIZ00233 and the `Ds_RtpBackupHtml` / `Ds_RtpBackupTemplate` response fields. The guide's test phone is `+34700000000`; use its amount table on p.18 to exercise the test outcomes. See [Operativa Bizum](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/) and the [Redsys Bizum integration guide, v2.6, §§4.2 and 9](https://pagosonline.redsys.es/download/2053/).
+`pending` means Redsys accepted the RTP request, not that the cardholder paid. The final result arrives later by notification. When `processBizum` returns `outcome: "denied"` with `responseCode: "BIZ00233"`, continue with the mandatory TPV-managed authentication backup before deciding the final payment outcome. Use the `Ds_RtpBackupHtml` or `Ds_RtpBackupTemplate` fields in `parameters` (Bizum guide §9, pp.32–39). The guide's test phone is `+34700000000`; use its amount table on p.18 to exercise the test outcomes. See [Operativa Bizum](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/) and the [Redsys Bizum integration guide, v2.6, §§4.2 and 9](https://pagosonline.redsys.es/download/2053/).
 
 ## Apple Pay and Google Pay
 
@@ -213,7 +213,7 @@ const result = await client.processPayment({
 
 For Apple Pay, `data` is the hexadecimal encoding of the `paymentData` object; for Google Pay, it is Base64 encoding of `paymentMethodData` with `origin: "Android"`. The client passes `data` through verbatim. `xpay` also works with `preauthorize` and `createPaymentRequest`.
 
-The parameter workbook, “Parámetros de Entrada” rows 31–33, says `DS_XPAYORIGEN` contains the wallet and `DS_XPAYTYPE` contains `WEB`/`InApp`. The [Apple Pay guide §3.2.4](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/) and [Google Pay guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/) agree on the reverse mapping. This client follows the guides: `origin` sends `DS_XPAYTYPE` (`Apple` or `Google`, normalising `Android` to `Google`), while `type` sends `DS_XPAYORIGEN` (`WEB` or `InApp`). The `xpay` or `google` value in `Ds_Merchant_PayMethods` only forces the hosted redirection screen; it is not part of this client's `PayMethod` type.
+The parameter workbook, “Parámetros de Entrada” rows 31–33, says `DS_XPAYORIGEN` contains the wallet and `DS_XPAYTYPE` contains `WEB`/`InApp`. The [Apple Pay guide §3.2.4](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-apple-pay/) and [Google Pay guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/) agree on the reverse mapping. This client follows the guides: `origin` sends `DS_XPAYTYPE` (`Apple` or `Google`, normalising `Android` to `Google`), while `type` sends `DS_XPAYORIGEN` (`WEB` or `InApp`). The `xpay` or `google` value in `Ds_Merchant_PayMethods` only forces the hosted redirection screen; it is not part of this client's `PayMethod` type.
 
 ## Dynamic Currency Conversion (DCC)
 

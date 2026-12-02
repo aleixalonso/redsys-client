@@ -291,6 +291,7 @@ export type CardCheckResult =
 
 /** REST operations mapped to Ds_Merchant_TransactionType 0, 1, 2, 3, 9 and iniciaPeticion. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export interface RedsysClient {
+  /** Signs the supplied payment fields without validating the wallet payload. */
   createPaymentRequest(
     input: PaymentInput,
     options?: { endpoint?: string },
@@ -298,8 +299,11 @@ export interface RedsysClient {
   processPayment(input: PaymentInput): Promise<PaymentResult>;
   /**
    * Start Bizum Request to Pay (RTP). The acquiring entity must enable Bizum and the cardholder's bank must support RTP.
-   * An accepted request is pending; Redsys delivers the payment outcome by notification. REST integrations must support
-   * TPV-managed authentication backup (BIZ00233). This method always sends transaction type "0"; the double flow
+   * An accepted request is pending. Redsys delivers the payment outcome by notification.
+   * For `outcome: "denied"` with `responseCode: "BIZ00233"`, use the `Ds_RtpBackupHtml` or
+   * `Ds_RtpBackupTemplate` fields in `parameters` to continue with the mandatory TPV-managed
+   * authentication backup before deciding the final payment outcome.
+   * This method always sends transaction type "0". The double flow
    * using type "7" authentication and type "8" authorisation is outside this client method.
    * Bizum guide §2.2.1, p.9; §4, p.11; §4.2, pp.14–17; §9, pp.32–39.
    * https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/
@@ -533,6 +537,15 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
       };
     }
   };
+  const submitPayment = async (input: PaymentInput, type: "0" | "1"): Promise<PaymentResult> => {
+    if (input.xpay && !input.xpay.data.trim()) {
+      return {
+        outcome: "error",
+        error: new PaymentError("malformed-parameters", "Wallet data is required"),
+      };
+    }
+    return payment(paymentParameters(input, type));
+  };
   return {
     createPaymentRequest: (input, override) =>
       createPaymentRequest(paymentParameters(input, "0"), {
@@ -540,13 +553,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         version,
         endpoint: override?.endpoint ?? processEndpoint,
       }),
-    processPayment: (input) =>
-      input.xpay && !input.xpay.data.trim()
-        ? Promise.resolve({
-            outcome: "error",
-            error: new PaymentError("malformed-parameters", "Wallet data is required"),
-          })
-        : payment(paymentParameters(input, "0")),
+    processPayment: (input) => submitPayment(input, "0"),
     processBizum: (input) => {
       if (!/^\+?\d{5,15}$/.test(input.mobileNumber))
         return Promise.resolve({
@@ -671,7 +678,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
       }
       return payment({ ...paymentParameters(input, "0"), Ds_Merchant_DirectPayment: "moto" });
     },
-    preauthorize: (input) => payment(paymentParameters(input, "1")),
+    preauthorize: (input) => submitPayment(input, "1"),
     confirm: (input) => payment(transactionParameters(input, "2")),
     refund: (input) => payment(transactionParameters(input, "3")),
     cancel: (input) => payment(transactionParameters(input, "9")),

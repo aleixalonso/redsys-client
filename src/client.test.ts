@@ -191,16 +191,19 @@ test("wallet payment and preauthorisation send the guide's XPAY mapping", async 
   });
 });
 
-test("wallet payment rejects blank data without using the transport", async () => {
-  const send = vi.fn(fake().send);
-  const result = await client({ send }).processPayment({
-    order,
-    amount: input.amount,
-    xpay: { origin: "Apple", type: "WEB", data: "  " },
-  });
-  expect(result).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
-  expect(send).not.toHaveBeenCalled();
-});
+test.each(["processPayment", "preauthorize"] as const)(
+  "%s rejects blank wallet data without using the transport",
+  async (operation) => {
+    const send = vi.fn(fake().send);
+    const result = await client({ send })[operation]({
+      order,
+      amount: input.amount,
+      xpay: { origin: "Apple", type: "WEB", data: "  " },
+    });
+    expect(result).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
+    expect(send).not.toHaveBeenCalled();
+  },
+);
 
 test("Bizum classifies signed RTP denial and missing response code", async () => {
   const bizum = { order, amount: input.amount, mobileNumber: "+34700000000" };
