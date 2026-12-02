@@ -35,8 +35,8 @@ Every item below lists its planned public signature so the owner can approve or 
 
 | Capability | Redsys label | Status | Planned signature |
 | --- | --- | --- | --- |
-| DCC | DCC | next | `checkCard({ ..., dcc: true })` returning `dcc?: DccInfo`, and `processPayment({ ..., dcc: { currency, amount } })` |
-| CIT tokenisation | Tokenización CIT | next | `client.tokenize(input: TokenizationInput): Promise<TokenizationResult>` and `client.chargeToken(input: TokenPaymentInput): Promise<PaymentResult>` |
+| DCC | DCC | shipped in 3.3.0 | `checkCard({ ..., dcc: true })` returning `dcc?: DccInfo`, and `processPayment({ ..., dcc: { currency, amount } })` |
+| CIT tokenisation | Tokenización CIT | shipped in 3.3.0 | `client.tokenize(input: TokenizationInput): Promise<TokenizationResult>` and `client.chargeToken(input: TokenPaymentInput): Promise<PaymentResult>` |
 | MIT tokenisation | Tokenización MIT | later | `client.chargeMit(input: MitPaymentInput): Promise<PaymentResult>` with `Ds_Merchant_Excep_SCA: "MIT"` plus the COF fields |
 | 3RI / OTA | 3RI / OTA | later | `emv3ds: { threeDSRequestorAuthenticationInd, threeDSRequestorPriorAuthenticationInfo }` |
 
@@ -69,8 +69,11 @@ SOAP needs a small XML reader written in-house because the package has zero runt
 
 ## What the next card should contain
 
-1. Add redirection POST notification parsing so merchants can verify the existing redirection flow through the public API.
-2. Add SOAP notification parsing with the small XML reader and signed fixture coverage.
-3. Add inSite request creation with a documented, signed request contract.
-4. Add MOTO processing after confirming its wire details against the Redsys documentation.
-5. Add DCC card checks and payment fields, then CIT tokenisation as separate reviewable slices.
+1. Add Bizum payments with `client.processBizum(input: BizumInput): Promise<PaymentResult>`, reusing the
+   existing `payMethods: "z"` field and typing the Bizum response parameters.
+2. Add Apple Pay and Google Pay with `xpay: { origin: "Apple" | "Android", type: "WEB" | "InApp", data }` on
+   `PaymentInput` (`Ds_XPAYDATA`, `Ds_XPAYORIGIN`, `DS_XPAYTYPE`).
+3. Add MIT tokenisation as `client.chargeMit(input: MitPaymentInput): Promise<PaymentResult>` with
+   `Ds_Merchant_Excep_SCA: "MIT"` plus the COF fields the recurring operations need, after the COF
+   specification is reconciled with the parameter workbook.
+4. Add 3RI and OTA with `emv3ds: { threeDSRequestorAuthenticationInd, threeDSRequestorPriorAuthenticationInfo }`.

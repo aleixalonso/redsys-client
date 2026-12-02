@@ -6,6 +6,7 @@ import {
   TransportError,
 } from "./errors";
 import { decodeMerchantParameters, normalizeBase64 } from "./merchant/codec";
+import { type DccInfo, toDccInfo } from "./merchant/dcc";
 import { type OrderId, parseOrderId } from "./merchant/order";
 import type {
   AmountInCents,
@@ -17,11 +18,13 @@ import type {
   TransactionType,
 } from "./merchant/parameters";
 import { isAuthorisedResponse } from "./merchant/response";
+import { type CardToken, parseCardToken } from "./merchant/token";
 import { constantTimeEqual } from "./signature/compare";
 import { createSigner, DEFAULT_SIGNATURE_VERSION, isSignatureVersion } from "./signature/signer";
 import type { MerchantKey, MerchantParametersB64, SignatureVersion } from "./signature/types";
 import type { ThreeDSChallenge } from "./threeds/forms";
 
+export type { DccInfo } from "./merchant/dcc";
 export type { ThreeDSChallenge } from "./threeds/forms";
 
 import { createFetchTransport, type HttpResponse, type HttpTransport } from "./transport/http";
@@ -59,6 +62,77 @@ export interface CofData {
   readonly type?: CofType;
 }
 
+/** Echo the DCC card currency and decimal amount exactly as offered; SIS0349 and SIS0350 reject mismatches. Manual "Transacciones con DCC", pp.29–31; Parámetros xlsx, hoja DS_MERCHANT_DCC. DCC requires activation by the acquiring entity. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/operativa-dcc/ */
+export interface DccSelection {
+  readonly currency: CurrencyCode;
+  readonly amount: string;
+}
+
+/** Initial cardholder initiated tokenisation payment. CIT requires SCA under PSD2; supply EMV3DS or an applicable exemption. Manual "Petición de Tokenización (Pago por Referencia-Pago 1-Clic)", pp.49–50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
+export interface TokenizationInput {
+  readonly order: OrderId;
+  readonly amount: AmountInCents;
+  readonly currency?: CurrencyCode;
+  readonly card: CardData;
+  readonly cofType?: CofType;
+  readonly description?: string;
+  readonly merchantData?: string;
+  readonly merchantUrl?: string;
+  readonly consumerLanguage?: string;
+  readonly titular?: string;
+  readonly excepSca?: ScaExemption;
+  readonly emv3ds?: Emv3ds;
+}
+
+/** Payment with a Redsys card reference. Grouped merchants require an acquiring-entity grouping. Manual "Petición de pago con Tokenización", p.50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
+export interface TokenPaymentInput {
+  readonly token: CardToken;
+  readonly order: OrderId;
+  readonly amount: AmountInCents;
+  readonly currency?: CurrencyCode;
+  readonly cof?: {
+    readonly txnid?: string;
+    readonly type?: CofType;
+    readonly group?: string;
+  };
+  readonly description?: string;
+  readonly merchantData?: string;
+  readonly merchantUrl?: string;
+  readonly urlOk?: string;
+  readonly urlKo?: string;
+  readonly titular?: string;
+  readonly payMethods?: PayMethod;
+  readonly consumerLanguage?: string;
+  readonly excepSca?: ScaExemption;
+  readonly emv3ds?: Emv3ds;
+}
+
+/** Outcome of a verified initial CIT tokenisation payment. Card-data return requires acquiring-entity configuration; never log the card reference. Manual "Petición de Tokenización (Pago por Referencia-Pago 1-Clic)", pp.49–50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
+export type TokenizationResult =
+  | {
+      readonly outcome: "tokenized";
+      readonly version: SignatureVersion;
+      readonly token: CardToken;
+      readonly transactionId?: string;
+      readonly expiryDate?: string;
+      readonly cardLast4?: string;
+      readonly cardNumber?: string;
+      readonly parameters: PaymentResponseParameters;
+    }
+  | {
+      readonly outcome: "denied";
+      readonly version: SignatureVersion;
+      readonly responseCode: string;
+      readonly parameters: PaymentResponseParameters;
+    }
+  | {
+      readonly outcome: "challengeRequired";
+      readonly version: SignatureVersion;
+      readonly challenge: ThreeDSChallenge;
+      readonly parameters: PaymentResponseParameters;
+    }
+  | { readonly outcome: "error"; readonly error: PaymentError };
+
 /** English input mapped to a Ds_Merchant_* payment or preauthorisation request. Manual §3, pp.11–13; §6.5.3, pp.25–27. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/ */
 export interface PaymentInput {
   readonly order: OrderId;
@@ -76,6 +150,7 @@ export interface PaymentInput {
   readonly excepSca?: ScaExemption;
   readonly payMethods?: PayMethod;
   readonly cof?: CofData;
+  readonly dcc?: DccSelection;
 }
 
 /** English input for confirmation, refund or cancellation Ds_Merchant_* fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/devolver-o-anular-un-pago/ */
@@ -96,6 +171,7 @@ export interface CardCheckInput {
   readonly card: CardData;
   readonly transactionType?: TransactionType;
   readonly emv3ds?: Emv3ds;
+  readonly dcc?: boolean;
 }
 
 /** Decoded, signed Ds_* response parameters. Manual §3, pp.15–16. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
@@ -115,6 +191,13 @@ export interface PaymentResponseParameters {
   readonly Ds_CardNumber?: string;
   readonly Ds_MerchantData?: string;
   readonly Ds_EMV3DS?: Emv3ds;
+  readonly Ds_Currency_DCC?: string;
+  readonly Ds_Amount_DCC?: string;
+  readonly Ds_CurrencyName_DCC?: string;
+  readonly Ds_Markup_DCC?: string;
+  readonly Ds_ExchangeRate_DCC?: string;
+  readonly Ds_ExchangeRateBCE_DCC?: string;
+  readonly Ds_PercentageOverBCE_DCC?: string;
   readonly [field: string]: unknown;
 }
 
@@ -149,6 +232,7 @@ export type CardCheckResult =
       readonly threeDSServerTransID: string;
       readonly threeDSMethodURL?: string;
       readonly psd2: boolean;
+      readonly dcc?: DccInfo;
       readonly parameters: Record<string, unknown>;
     }
   | { readonly outcome: "error"; readonly error: PaymentError };
@@ -160,6 +244,10 @@ export interface RedsysClient {
     options?: { endpoint?: string },
   ): Promise<PaymentRequest>;
   processPayment(input: PaymentInput): Promise<PaymentResult>;
+  /** Request a Redsys-managed CIT reference during a card payment. CIT requires SCA under PSD2; card-data return needs acquiring-entity configuration. Manual "Petición de Tokenización (Pago por Referencia-Pago 1-Clic)", pp.49–50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
+  tokenize(input: TokenizationInput): Promise<TokenizationResult>;
+  /** Charge a validated card reference; grouped merchants require acquiring-entity setup. Manual "Petición de pago con Tokenización", p.50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
+  chargeToken(input: TokenPaymentInput): Promise<PaymentResult>;
   /**
    * Authorise an unauthenticated mail order or telephone order payment. Redsys returns
    * Ds_SecurePayment as "0". The merchant transcribes the card data within its PCI DSS scope.
@@ -235,6 +323,9 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     Ds_Merchant_Cof_Ini: input.cof?.ini,
     Ds_Merchant_Cof_Txnid: input.cof?.txnid,
     Ds_Merchant_Cof_Type: input.cof?.type,
+    Ds_Merchant_DCC: input.dcc
+      ? { monedaDCC: input.dcc.currency, importeDCC: input.dcc.amount }
+      : undefined,
   });
   const transactionParameters = (
     input: TransactionInput,
@@ -360,6 +451,85 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         endpoint: override?.endpoint ?? processEndpoint,
       }),
     processPayment: (input) => payment(paymentParameters(input, "0")),
+    async tokenize(input) {
+      if (!input.card)
+        return {
+          outcome: "error",
+          error: new PaymentError("malformed-parameters", "Tokenisation requires card data"),
+        };
+      const result = await payment({
+        ...paymentParameters(input, "0"),
+        Ds_Merchant_Identifier: "REQUIRED",
+        Ds_Merchant_Cof_Ini: "S",
+        Ds_Merchant_Cof_Type: input.cofType,
+      });
+      if (result.outcome !== "authorised") return result;
+      try {
+        const reference = result.parameters.Ds_Merchant_Identifier;
+        if (typeof reference !== "string")
+          throw new InvalidResponseError("Missing Ds_Merchant_Identifier");
+        const token = parseCardToken(reference);
+        const parameters = result.parameters;
+        return {
+          outcome: "tokenized",
+          version: result.version,
+          token,
+          parameters,
+          ...(typeof parameters.Ds_Merchant_Cof_Txnid === "string"
+            ? { transactionId: parameters.Ds_Merchant_Cof_Txnid }
+            : {}),
+          ...(typeof parameters.Ds_ExpiryDate === "string"
+            ? { expiryDate: parameters.Ds_ExpiryDate }
+            : {}),
+          ...(typeof parameters.Ds_Card_Last4 === "string"
+            ? { cardLast4: parameters.Ds_Card_Last4 }
+            : {}),
+          ...(typeof parameters.Ds_Card_Number === "string"
+            ? { cardNumber: parameters.Ds_Card_Number }
+            : {}),
+        };
+      } catch {
+        return {
+          outcome: "error",
+          error: new InvalidResponseError("Invalid Ds_Merchant_Identifier"),
+        };
+      }
+    },
+    async chargeToken(input) {
+      let token: CardToken;
+      try {
+        token = parseCardToken(input.token);
+      } catch {
+        return {
+          outcome: "error",
+          error: new PaymentError("malformed-parameters", "Invalid card reference"),
+        };
+      }
+      return payment({
+        ...paymentParameters(
+          {
+            order: input.order,
+            amount: input.amount,
+            currency: input.currency,
+            description: input.description,
+            merchantData: input.merchantData,
+            merchantUrl: input.merchantUrl,
+            urlOk: input.urlOk,
+            urlKo: input.urlKo,
+            titular: input.titular,
+            payMethods: input.payMethods,
+            consumerLanguage: input.consumerLanguage,
+            excepSca: input.excepSca,
+            emv3ds: input.emv3ds,
+          },
+          "0",
+        ),
+        Ds_Merchant_Identifier: token,
+        Ds_Merchant_Cof_Txnid: input.cof?.txnid,
+        Ds_Merchant_Cof_Type: input.cof?.type,
+        Ds_Merchant_Group: input.cof?.group,
+      });
+    },
     async processMotoPayment(input) {
       if (!input.card) {
         return {
@@ -387,6 +557,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
           Ds_Merchant_ExpiryDate: input.card.expiryDate,
           Ds_Merchant_CVV2: input.card.cvv2,
           Ds_Merchant_EMV3DS: input.emv3ds ?? { threeDSInfo: "CardData" },
+          Ds_Merchant_DCC: input.dcc ? "Y" : undefined,
         };
         const response = await send(parameters, initiateEndpoint);
         const value = response.value;
@@ -395,6 +566,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         const protocolVersion = field(emv, "protocolVersion");
         const threeDSServerTransID = field(emv, "threeDSServerTransID");
         const methodURL = emv.threeDSMethodURL;
+        const dcc = toDccInfo(value.Ds_DCC);
         return {
           outcome: "ok",
           version: response.version,
@@ -403,6 +575,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
           threeDSServerTransID,
           ...(typeof methodURL === "string" ? { threeDSMethodURL: methodURL } : {}),
           psd2: value.Ds_Card_PSD2 === "Y",
+          ...(dcc ? { dcc } : {}),
           parameters: value,
         };
       } catch (cause) {

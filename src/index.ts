@@ -3,6 +3,8 @@ export type {
   CardCheckResult,
   CardData,
   CofData,
+  DccInfo,
+  DccSelection,
   PayMethod,
   PaymentInput,
   PaymentResponseParameters,
@@ -10,6 +12,9 @@ export type {
   RedsysClient,
   RedsysClientOptions,
   ThreeDSChallenge,
+  TokenizationInput,
+  TokenizationResult,
+  TokenPaymentInput,
   TransactionInput,
 } from "./client";
 export { createRedsysClient } from "./client";
@@ -36,6 +41,8 @@ export type {
 } from "./merchant/parameters";
 export { toAmountInCents } from "./merchant/parameters";
 export { isAuthorisedResponse } from "./merchant/response";
+export type { CardToken } from "./merchant/token";
+export { parseCardToken } from "./merchant/token";
 export { parseRedirectNotification } from "./notification/redirect";
 export { parseRestNotification } from "./notification/rest";
 export type {
