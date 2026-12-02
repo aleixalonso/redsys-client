@@ -2,18 +2,18 @@ import { PaymentError } from "../errors";
 import type { OrderId } from "./order";
 
 declare const centsBrand: unique symbol;
-/** AmountInCents for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+/** Branded cents serialised as Ds_Merchant_Amount. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type AmountInCents = number & { readonly [centsBrand]: true };
-/** TransactionType for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
-export type TransactionType = string;
-/** CurrencyCode for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+/** Allowed Ds_Merchant_TransactionType codes (manual §4; Parámetros xlsx, hoja DS_MERCHANT_TRANSACTIONTYPE). https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export type TransactionType = "0" | "1" | "2" | "3" | "7" | "8" | "9" | "15" | "17" | "34" | "37";
+/** Three-digit ISO-4217 code sent as Ds_Merchant_Currency (manual §4; Parámetros xlsx, hoja Monedas). https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type CurrencyCode = string;
 /** SIS-defined SCA exemption code. */
-export type ScaExemption = string;
+export type ScaExemption = "LWV" | "TRA" | "MIT" | "COR" | "ATD";
 /** SIS-defined credential-on-file type code. */
 export type CofType = string;
 
-/** CardData for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+/** PAN, expiry date, and CVV2 sent as Ds_Merchant_Pan, Ds_Merchant_ExpiryDate, and Ds_Merchant_CVV2. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export interface CardData {
   readonly Ds_Merchant_Pan: string;
   readonly Ds_Merchant_ExpiryDate: string;
@@ -56,7 +56,7 @@ export interface Emv3ds {
 /** @deprecated Use Emv3ds for Ds_Merchant_EMV3DS. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
 export type Emv3dsData = Emv3ds;
 
-/** MerchantParameters for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+/** Fields encoded inside Ds_MerchantParameters for a payment request. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_MerchantCode: string;
   readonly Ds_Merchant_Terminal: string;
@@ -64,7 +64,7 @@ export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_Amount: AmountInCents;
   readonly Ds_Merchant_Currency: CurrencyCode;
   readonly Ds_Merchant_Order: OrderId;
-  readonly Ds_Merchant_MerchantURL: string;
+  readonly Ds_Merchant_MerchantURL?: string;
   readonly Ds_Merchant_UrlOK?: string;
   readonly Ds_Merchant_UrlKO?: string;
   readonly Ds_Merchant_ProductDescription?: string;
@@ -89,7 +89,7 @@ export interface MerchantParameters extends Partial<CardData> {
 }
 
 // Preserves the 1.x request fields without brands for the deprecated façade. Remove it with the façade.
-/** LegacyMerchantParameters for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+/** Legacy unbranded Ds_Merchant_* input fields for the Redsys façade. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export interface LegacyMerchantParameters {
   Ds_Merchant_MerchantCode: string;
   Ds_Merchant_Terminal: string;
@@ -118,7 +118,7 @@ export interface LegacyMerchantParameters {
   Ds_Merchant_CVV2?: string;
 }
 
-/** toAmountInCents for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+/** Validate an amount before serialising it as Ds_Merchant_Amount. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export function toAmountInCents(value: number): AmountInCents {
   if (!Number.isInteger(value) || value < 0 || value > 999_999_999_999) {
     throw new PaymentError(
@@ -129,13 +129,13 @@ export function toAmountInCents(value: number): AmountInCents {
   return value as AmountInCents;
 }
 
-/** toWireParameters for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+/** Convert Ds_Merchant_Amount and Ds_Merchant_SumTotal to wire strings and omit empty Ds_Merchant_MerchantURL. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export function toWireParameters(
   params: MerchantParameters | LegacyMerchantParameters,
 ): Record<string, unknown> {
   const wire: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined) continue;
+    if (value === undefined || (key === "Ds_Merchant_MerchantURL" && value === "")) continue;
     wire[key] =
       key === "Ds_Merchant_Amount" || key === "Ds_Merchant_SumTotal" ? String(value) : value;
   }

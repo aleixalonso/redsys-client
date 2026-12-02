@@ -110,3 +110,12 @@ test("missing and invalid order return malformed without throwing", async () => 
     ).toMatchObject({ ok: false, reason: "malformed" });
   }
 });
+
+test("garbage and non-object envelopes never reject with a branded key", async () => {
+  for (const body of [null, 42, "garbage", {}, []]) {
+    await expect(verifyNotification(body as NotificationEnvelope, key)).resolves.toMatchObject({
+      ok: false,
+      reason: "malformed",
+    });
+  }
+});

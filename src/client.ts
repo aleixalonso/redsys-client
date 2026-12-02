@@ -203,7 +203,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
   const base = (
     order: OrderId,
     amount: AmountInCents,
-    type: string,
+    type: TransactionType,
     currency?: CurrencyCode,
   ): MerchantParameters => ({
     Ds_Merchant_MerchantCode: options.merchantCode,
@@ -212,11 +212,13 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     Ds_Merchant_Amount: amount,
     Ds_Merchant_Currency: currency ?? options.currency ?? "978",
     Ds_Merchant_TransactionType: type,
-    Ds_Merchant_MerchantURL: options.merchantUrl ?? "",
+    ...(options.merchantUrl ? { Ds_Merchant_MerchantURL: options.merchantUrl } : {}),
   });
-  const paymentParameters = (input: PaymentInput, type: string): MerchantParameters => ({
+  const paymentParameters = (input: PaymentInput, type: TransactionType): MerchantParameters => ({
     ...base(input.order, input.amount, type, input.currency),
-    Ds_Merchant_MerchantURL: input.merchantUrl ?? options.merchantUrl ?? "",
+    ...(input.merchantUrl || options.merchantUrl
+      ? { Ds_Merchant_MerchantURL: input.merchantUrl || options.merchantUrl }
+      : {}),
     Ds_Merchant_ProductDescription: input.description,
     Ds_Merchant_MerchantData: input.merchantData,
     Ds_Merchant_UrlOK: input.urlOk,
@@ -233,7 +235,10 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     Ds_Merchant_Cof_Txnid: input.cof?.txnid,
     Ds_Merchant_Cof_Type: input.cof?.type,
   });
-  const transactionParameters = (input: TransactionInput, type: string): MerchantParameters => ({
+  const transactionParameters = (
+    input: TransactionInput,
+    type: TransactionType,
+  ): MerchantParameters => ({
     ...base(input.order, input.amount, type, input.currency),
     Ds_Merchant_AuthorisationCode: input.authorisationCode,
     Ds_Merchant_TransactionDate: input.transactionDate,
@@ -331,7 +336,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
       return isAuthorisedResponse(
         responseCode,
         typeof value.Ds_TransactionType === "string"
-          ? value.Ds_TransactionType
+          ? (value.Ds_TransactionType as TransactionType)
           : parameters.Ds_Merchant_TransactionType,
       )
         ? { outcome: "authorised", version: response.version, parameters: decoded }
@@ -381,7 +386,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
           protocolVersion,
           threeDSServerTransID,
           ...(typeof methodURL === "string" ? { threeDSMethodURL: methodURL } : {}),
-          psd2: value.Ds_Card_PSD2 === "Y" || value.Ds_Card_PSD2 === "1",
+          psd2: value.Ds_Card_PSD2 === "Y",
           parameters: value,
         };
       } catch (cause) {

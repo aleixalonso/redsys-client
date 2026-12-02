@@ -250,3 +250,34 @@ test("authorised response code truth table", () => {
   expect(isAuthorisedResponse("400", "9")).toBe(true);
   expect(isAuthorisedResponse("0000", "9")).toBe(false);
 });
+
+test("frozen client input and options work for request creation and payment processing", async () => {
+  const frozenCard = Object.freeze({ ...input.card });
+  const frozenInput = Object.freeze({ ...input, card: frozenCard });
+  const frozenOptions = Object.freeze({
+    merchantKey,
+    merchantCode: "999008881",
+    terminal: "001",
+    environment: "test" as const,
+    transport: fake(responseParameters, 200, (_request, parameters) => {
+      expect(parameters).not.toHaveProperty("Ds_Merchant_MerchantURL");
+    }),
+  });
+  const api = createRedsysClient(frozenOptions);
+  const request = await api.createPaymentRequest(frozenInput);
+  const decoded = decodeMerchantParameters(request.body.Ds_MerchantParameters);
+  if (!decoded.ok) throw decoded.error;
+  expect(decoded.value).not.toHaveProperty("Ds_Merchant_MerchantURL");
+  expect((await api.processPayment(frozenInput)).outcome).toBe("authorised");
+});
+
+test("card check treats only Y as the PSD2 affirmative value", async () => {
+  const api = client(
+    fake({
+      Ds_Order: order,
+      Ds_Card_PSD2: "1",
+      Ds_EMV3DS: { protocolVersion: "2.2.0", threeDSServerTransID: "server-id" },
+    }),
+  );
+  expect(await api.checkCard(input)).toMatchObject({ outcome: "ok", psd2: false });
+});

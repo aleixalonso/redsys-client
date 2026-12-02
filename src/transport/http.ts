@@ -2,18 +2,18 @@ import { TransportError } from "../errors";
 
 /** A JSON POST to a Redsys REST endpoint. Manual §3, pp.11–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export interface HttpRequest {
-  url: string;
-  method: "POST";
-  headers: Record<string, string>;
-  body: string;
-  signal?: AbortSignal;
+  readonly url: string;
+  readonly method: "POST";
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+  readonly signal?: AbortSignal;
 }
 
 /** HTTP response carrying a Redsys signed JSON envelope or errorCode. Manual §3, pp.15–16. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export interface HttpResponse {
-  status: number;
-  headers: Readonly<Record<string, string>>;
-  body: string;
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
 }
 
 /** Injectable sender for Redsys JSON POST requests. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */

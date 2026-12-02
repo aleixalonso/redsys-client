@@ -6,7 +6,7 @@ import { createSigner, isSignatureVersion } from "../signature/signer";
 import type { MerchantKey, MerchantParametersB64 } from "../signature/types";
 import type { NotificationParameters, NotificationResult } from "./result";
 
-/** NotificationEnvelope for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
+/** Signed Ds_SignatureVersion, Ds_MerchantParameters, and Ds_Signature fields received from Redsys. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export interface NotificationEnvelope {
   readonly signatureVersion: string;
   readonly merchantParameters: string;
@@ -32,7 +32,7 @@ function isNotificationParameters(
   );
 }
 
-/** verifyNotification for Redsys Ds_* wire fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
+/** Verify the received Ds_Signature over Ds_MerchantParameters. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export async function verifyNotification(
   envelope: NotificationEnvelope,
   merchantKey: MerchantKey,

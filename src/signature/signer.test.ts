@@ -27,7 +27,7 @@ test("V1 matches the legacy vector and pads 8 and 9 byte orders", async () => {
   expect(await v1.sign(parameters, parseOrderId("12345678"))).toHaveLength(43);
   expect(await v1.sign(parameters, parseOrderId("123456789"))).toHaveLength(43);
   expect(await v1.sign(parameters, order)).not.toBe(
-    createSigner("HMAC_SHA512_V2", key).sign(parameters, order),
+    await createSigner("HMAC_SHA512_V2", key).sign(parameters, order),
   );
   expect(() => parseOrderId("")).toThrow(PaymentError);
 });
