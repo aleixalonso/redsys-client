@@ -1,0 +1,284 @@
+import { expect, test } from "vitest";
+import { createRedsysClient } from "./client";
+import {
+  base64ToBytes,
+  decodeMerchantParameters,
+  encodeMerchantParameters,
+} from "./merchant/codec";
+import { parseOrderId } from "./merchant/order";
+import { toAmountInCents } from "./merchant/parameters";
+import { isAuthorisedResponse } from "./merchant/response";
+import { parseMerchantKey } from "./signature/key";
+import { createSigner } from "./signature/signer";
+import type { HttpRequest, HttpTransport } from "./transport/http";
+import { REDSYS_REST_ENDPOINTS } from "./transport/rest";
+
+const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
+const order = parseOrderId("1234567890");
+const input = {
+  order,
+  amount: toAmountInCents(100),
+  card: { pan: "4548810000000003", expiryDate: "2812", cvv2: "123" },
+};
+const responseParameters = {
+  Ds_Order: order,
+  Ds_Response: "0000",
+  Ds_Amount: "100",
+  Ds_Currency: "978",
+  Ds_MerchantCode: "999008881",
+  Ds_TransactionType: "0",
+};
+
+function client(transport: HttpTransport) {
+  return createRedsysClient({
+    merchantKey,
+    merchantCode: "999008881",
+    terminal: "001",
+    environment: "test",
+    transport,
+  });
+}
+function fake(
+  value: Record<string, unknown> = responseParameters,
+  status = 200,
+  inspect?: (request: HttpRequest, parameters: Record<string, unknown>) => void,
+): HttpTransport {
+  return {
+    async send(request) {
+      const envelope: unknown = JSON.parse(request.body);
+      expect(envelope).toBeTypeOf("object");
+      const body = envelope as Record<string, string>;
+      const decoded = decodeMerchantParameters(body.Ds_MerchantParameters);
+      expect(decoded.ok).toBe(true);
+      if (!decoded.ok) throw decoded.error;
+      expect(body.Ds_Signature).toBe(
+        await createSigner(body.Ds_SignatureVersion as "HMAC_SHA512_V2", merchantKey).sign(
+          body.Ds_MerchantParameters as ReturnType<typeof encodeMerchantParameters>,
+          decoded.value.Ds_Merchant_Order as typeof order,
+        ),
+      );
+      inspect?.(request, decoded.value);
+      const encoded = encodeMerchantParameters(value);
+      return {
+        status,
+        headers: {},
+        body: JSON.stringify({
+          Ds_SignatureVersion: "HMAC_SHA512_V2",
+          Ds_MerchantParameters: encoded,
+          Ds_Signature: await createSigner("HMAC_SHA512_V2", merchantKey).sign(encoded, order),
+        }),
+      };
+    },
+  };
+}
+
+test("authorised, denied and challenge responses classify after signature verification", async () => {
+  expect((await client(fake()).processPayment(input)).outcome).toBe("authorised");
+  const denied = await client(fake({ ...responseParameters, Ds_Response: "190" })).processPayment(
+    input,
+  );
+  expect(denied).toMatchObject({ outcome: "denied", responseCode: "190" });
+  const challenge = await client(
+    fake({
+      ...responseParameters,
+      Ds_EMV3DS: {
+        threeDSInfo: "ChallengeRequest",
+        acsURL: "https://acs.test",
+        creq: "abc",
+        protocolVersion: "2.2.0",
+      },
+    }),
+  ).processPayment(input);
+  expect(challenge).toMatchObject({
+    outcome: "challengeRequired",
+    challenge: { acsURL: "https://acs.test", creq: "abc" },
+  });
+});
+
+test("operations map transaction types and the process endpoint", async () => {
+  const seen: string[] = [];
+  const transport = fake(responseParameters, 200, (request, parameters) => {
+    expect(request.url).toBe(REDSYS_REST_ENDPOINTS.test.process);
+    seen.push(String(parameters.Ds_Merchant_TransactionType));
+  });
+  const api = client(transport);
+  await api.processPayment(input);
+  await api.preauthorize(input);
+  await api.confirm(input);
+  await api.refund(input);
+  await api.cancel(input);
+  expect(seen).toEqual(["0", "1", "2", "3", "9"]);
+});
+
+test("payment maps all English input fields to Ds_Merchant fields", async () => {
+  const api = client(fake());
+  const request = await api.createPaymentRequest({
+    ...input,
+    description: "Book",
+    merchantData: "opaque",
+    merchantUrl: "https://merchant.test/notify",
+    urlOk: "https://merchant.test/ok",
+    urlKo: "https://merchant.test/ko",
+    titular: "Customer",
+    consumerLanguage: "001",
+    payMethods: "C",
+    excepSca: "TRA",
+    cof: { ini: "S", txnid: "tx", type: "R" },
+    emv3ds: { threeDSInfo: "CardData" },
+  });
+  const decoded = decodeMerchantParameters(request.body.Ds_MerchantParameters);
+  expect(decoded).toMatchObject({
+    ok: true,
+    value: {
+      Ds_Merchant_Amount: "100",
+      Ds_Merchant_Pan: input.card.pan,
+      Ds_Merchant_ExpiryDate: input.card.expiryDate,
+      Ds_Merchant_CVV2: "123",
+      Ds_Merchant_ProductDescription: "Book",
+      Ds_Merchant_MerchantData: "opaque",
+      Ds_Merchant_MerchantURL: "https://merchant.test/notify",
+      Ds_Merchant_UrlOK: "https://merchant.test/ok",
+      Ds_Merchant_UrlKO: "https://merchant.test/ko",
+      Ds_Merchant_Titular: "Customer",
+      Ds_Merchant_ConsumerLanguage: "001",
+      Ds_Merchant_PayMethods: "C",
+      Ds_Merchant_Excep_SCA: "TRA",
+      Ds_Merchant_Cof_Ini: "S",
+      Ds_Merchant_Cof_Txnid: "tx",
+      Ds_Merchant_Cof_Type: "R",
+      Ds_Merchant_EMV3DS: { threeDSInfo: "CardData" },
+    },
+  });
+});
+
+test("card check calls iniciaPeticionREST and extracts 3DS fields", async () => {
+  const api = client(
+    fake(
+      {
+        Ds_Order: order,
+        Ds_Card_PSD2: "Y",
+        Ds_EMV3DS: {
+          protocolVersion: "2.2.0",
+          threeDSServerTransID: "server-id",
+          threeDSMethodURL: "https://method.test",
+        },
+      },
+      200,
+      (request, parameters) => {
+        expect(request.url).toBe(REDSYS_REST_ENDPOINTS.test.initiate);
+        expect(parameters.Ds_Merchant_TransactionType).toBe("0");
+        expect(parameters.Ds_Merchant_EMV3DS).toEqual({ threeDSInfo: "CardData" });
+      },
+    ),
+  );
+  expect(await api.checkCard(input)).toMatchObject({
+    outcome: "ok",
+    protocolVersion: "2.2.0",
+    threeDSServerTransID: "server-id",
+    threeDSMethodURL: "https://method.test",
+    psd2: true,
+  });
+});
+
+test("SIS, HTTP and network failures return typed errors", async () => {
+  const sis = client({
+    send: async () => ({ status: 200, headers: {}, body: '{"errorCode":"SIS0042"}' }),
+  });
+  expect(await sis.processPayment(input)).toMatchObject({
+    outcome: "error",
+    error: { code: "sis-error", sisCode: "SIS0042" },
+  });
+  const http = client(fake(responseParameters, 500));
+  expect(await http.processPayment(input)).toMatchObject({
+    outcome: "error",
+    error: { code: "http-status", status: 500 },
+  });
+  const offline = client({
+    send: async () => {
+      throw new Error("offline");
+    },
+  });
+  expect(await offline.processPayment(input)).toMatchObject({
+    outcome: "error",
+    error: { code: "transport" },
+  });
+  const timeout = client({
+    send: async () => {
+      throw Object.assign(new Error("timeout"), { code: "timeout" });
+    },
+  });
+  expect(await timeout.processPayment(input)).toMatchObject({
+    outcome: "error",
+    error: { code: "transport" },
+  });
+});
+
+test("tampering, missing fields, malformed base64 and non-object JSON fail safely", async () => {
+  const valid = encodeMerchantParameters(responseParameters);
+  const signature = await createSigner("HMAC_SHA512_V2", merchantKey).sign(valid, order);
+  const envelopes = [
+    {
+      Ds_SignatureVersion: "HMAC_SHA512_V2",
+      Ds_MerchantParameters: encodeMerchantParameters({ ...responseParameters, Ds_Amount: "200" }),
+      Ds_Signature: signature,
+    },
+    { Ds_SignatureVersion: "HMAC_SHA512_V2", Ds_MerchantParameters: valid },
+    {
+      Ds_SignatureVersion: "HMAC_SHA512_V2",
+      Ds_MerchantParameters: "%%%",
+      Ds_Signature: signature,
+    },
+    42,
+  ];
+  for (const [index, envelope] of envelopes.entries()) {
+    const api = client({
+      send: async () => ({ status: 200, headers: {}, body: JSON.stringify(envelope) }),
+    });
+    expect(await api.processPayment(input)).toMatchObject({
+      outcome: "error",
+      error: { code: index === 0 ? "invalid-signature" : "invalid-response" },
+    });
+  }
+  expect(base64ToBytes(valid).length).toBeGreaterThan(0);
+});
+
+test("authorised response code truth table", () => {
+  expect(isAuthorisedResponse("0000", "0")).toBe(true);
+  expect(isAuthorisedResponse("0099", "1")).toBe(true);
+  expect(isAuthorisedResponse("0100", "0")).toBe(false);
+  expect(isAuthorisedResponse("900", "3")).toBe(true);
+  expect(isAuthorisedResponse("900", "2")).toBe(true);
+  expect(isAuthorisedResponse("400", "9")).toBe(true);
+  expect(isAuthorisedResponse("0000", "9")).toBe(false);
+});
+
+test("frozen client input and options work for request creation and payment processing", async () => {
+  const frozenCard = Object.freeze({ ...input.card });
+  const frozenInput = Object.freeze({ ...input, card: frozenCard });
+  const frozenOptions = Object.freeze({
+    merchantKey,
+    merchantCode: "999008881",
+    terminal: "001",
+    environment: "test" as const,
+    transport: fake(responseParameters, 200, (_request, parameters) => {
+      expect(parameters).not.toHaveProperty("Ds_Merchant_MerchantURL");
+    }),
+  });
+  const api = createRedsysClient(frozenOptions);
+  const request = await api.createPaymentRequest(frozenInput);
+  const decoded = decodeMerchantParameters(request.body.Ds_MerchantParameters);
+  if (!decoded.ok) throw decoded.error;
+  expect(decoded.value).not.toHaveProperty("Ds_Merchant_MerchantURL");
+  expect((await api.processPayment(frozenInput)).outcome).toBe("authorised");
+});
+
+test("card check treats only Y as the PSD2 affirmative value", async () => {
+  const api = client(
+    fake({
+      Ds_Order: order,
+      Ds_Card_PSD2: "1",
+      Ds_EMV3DS: { protocolVersion: "2.2.0", threeDSServerTransID: "server-id" },
+    }),
+  );
+  expect(await api.checkCard(input)).toMatchObject({ outcome: "ok", psd2: false });
+});

@@ -5,7 +5,9 @@
 [![Coverage](https://raw.githubusercontent.com/aleixalonso/redsys-client/main/coverage-badge.svg)](https://github.com/aleixalonso/redsys-client/actions/workflows/test-code.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-Build the parameter block, sign it, and verify Redsys notifications for the HTML redirect integration.
+## What it does
+
+Build, sign, and verify Redsys messages for redirection and REST integrations, and parse REST notifications. `HMAC_SHA512_V2` is the default; choose `HMAC_SHA256_V1` explicitly when needed. The package has no runtime dependencies and uses WebCrypto and `fetch` on browsers, edge runtimes, and Node 22+.
 
 ## Install
 
@@ -13,118 +15,244 @@ Build the parameter block, sign it, and verify Redsys notifications for the HTML
 npm install redsys-client
 ```
 
-## Redirect request
+## Quick start: a REST payment
+
+An EEA-issued card will normally require EMV3DS, so production payments follow the walkthrough below; this quick start shows the redirect-free REST call path.
+
+Run this on the server. Keep the merchant key and card data out of logs. This example uses public sandbox credentials and a sandbox card. `AmountInCents` is in minor units; `OrderId` must start with four digits and contain 4–12 characters. [Redsys parameters](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/)
 
 ```ts
-import {
-  createRedirectRequest,
-  parseMerchantKey,
-  parseOrderId,
-  toAmountInCents,
-} from "redsys-client";
+import { createRedsysClient, parseMerchantKey, parseOrderId, toAmountInCents } from "redsys-client";
 
-const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
-const amount = toAmountInCents(1000);
-const order = parseOrderId("1234567890");
-const request = createRedirectRequest(
-  {
-    Ds_Merchant_MerchantCode: "999008881",
-    Ds_Merchant_Terminal: "1",
-    Ds_Merchant_TransactionType: "0",
-    Ds_Merchant_Amount: amount,
-    Ds_Merchant_Currency: "978",
-    Ds_Merchant_Order: order,
-    Ds_Merchant_MerchantURL: "https://www.example.com/notification",
-  },
-  { merchantKey },
-);
-
-const inputs = Object.entries(request.fields)
-  .map(([name, value]) => `<input type="hidden" name="${name}" value="${value}">`)
-  .join("\n");
-const html = `<form method="${request.method}" action="${request.url}">\n${inputs}\n</form>`;
-// Send html in your response; submit the form to open the payment gateway.
-// Ds_SignatureVersion comes from request.fields alongside the other two inputs.
-```
-
-## Notification
-
-Read the three posted fields from the incoming request and verify them before using the outcome:
-
-```ts
-import { parseMerchantKey, verifyNotification } from "redsys-client";
-
-const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
-const result = verifyNotification(
-  {
-    signatureVersion: body.Ds_SignatureVersion,
-    merchantParameters: body.Ds_MerchantParameters,
-    signature: body.Ds_Signature,
-  },
-  merchantKey,
-);
-
-if (!result.ok) {
-  switch (result.reason) {
-    case "invalid-signature":
-      return reject("invalid-signature");
-    case "unsupported-version":
-      console.warn("Unsupported Redsys signature version", result.version);
-      break;
-    case "malformed":
-      console.warn("Malformed Redsys notification", result.error);
-      break;
-  }
-  return reject(result.reason);
+const client = createRedsysClient({
+  merchantKey: parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7"),
+  merchantCode: "999008881",
+  terminal: "001",
+  environment: "test",
+});
+const result = await client.processPayment({
+  order: parseOrderId("1234567890"),
+  amount: toAmountInCents(100),
+  card: { pan: "4548814479727229", expiryDate: "2812", cvv2: "123" },
+});
+switch (result.outcome) {
+  case "authorised":
+    // Fulfil only after checking the order and amount against your own records.
+    break;
+  case "denied":
+    console.info(result.responseCode);
+    break;
+  case "challengeRequired":
+    // Continue with the ACS challenge in the walkthrough below.
+    break;
+  case "error":
+    console.error(result.error.code);
+    break;
 }
-
-recordPaymentOutcome(result.parameters.Ds_Order, result.parameters.Ds_Response);
 ```
 
-## Signature versions
+The REST payment request is sent to `trataPeticionREST`; the result is classified after its signature is checked. Manual §3, pp.11–16; §6.5.3, pp.25–27.
 
-`HMAC_SHA512_V2` is the default. Choose `HMAC_SHA256_V1` explicitly per client with `{ merchantKey, version: "HMAC_SHA256_V1" }`; the version must match the terminal's key configuration. Both versions use the same merchant key. The verifier reads the version from the posted `Ds_SignatureVersion`, so one handler accepts both.
+## The full 3DS v2 flow
 
-## Base64 on the wire
+This is a flow across server requests, browser pages, and notification handlers, not a single copy-paste script. Keep the merchant key, card data, and `processPayment` calls on the server. The browser submits the 3DSMethod and challenge forms to the issuer. Store the order and 3DS transaction identifiers so the callbacks can resume the same payment. Manual §6.5.1–6.5.5, pp.23–29.
 
-The library emits base64url without padding for `Ds_MerchantParameters` and `Ds_Signature`. When verifying, it accepts standard base64 and base64url, with or without padding.
+1. **Check the card on the server.** Call `client.checkCard({ order, amount, card })`. For `outcome: "ok"`, retain `protocolVersion`, `threeDSServerTransID`, optional `threeDSMethodURL`, and `psd2`. An `error` result has a typed `error`. This sends `CardData` to `iniciaPeticionREST`. Manual §6.5.1, pp.23–24.
 
-## What changed in 2.0
+   ```ts
+   const checked = await client.checkCard({ order, amount, card });
+   if (checked.outcome === "error") throw checked.error;
+   const { protocolVersion, threeDSServerTransID, threeDSMethodURL, psd2 } = checked;
+   ```
 
-- V2 is the default signature version, with V1 available explicitly.
-- `Ds_SignatureVersion` is always emitted.
-- Branded `MerchantParameters` includes the previously missing contract fields.
-- Wire values use base64url without padding.
-- `verifyNotification` returns a result and never throws.
-- `isMerchantSignatureValid` returns `false` instead of throwing.
-- The amount is serialised as a string.
+2. **Run 3DSMethod in the browser when a URL is returned.** The server prepares `createThreeDSMethodForm({ threeDSMethodURL, threeDSServerTransID, threeDSMethodNotificationURL })`; render its `action`, `method`, `enctype`, and `fields` as a form targeting a hidden iframe. The issuer POSTs `threeDSMethodData` to your `threeDSMethodNotificationURL`. Wait at most 10 seconds, then call `parseThreeDSMethodNotification(body)` in that server handler. Use its `threeDSMethodCompletion` as `threeDSCompInd` (`"Y"`, `"N"`, or `"U"`). When `threeDSMethodURL` is absent, send `threeDSCompInd = "N"`; use `"N"` on timeout and `"U"` only when the completion value is genuinely unknown from a malformed or incomplete notification. Reject a parser failure. Manual §6.5.2, p.24.
 
-## Migrating from 1.x
+   ```ts
+   const methodForm = threeDSMethodURL
+     ? createThreeDSMethodForm({ threeDSMethodURL, threeDSServerTransID, threeDSMethodNotificationURL })
+     : undefined;
+   let threeDSCompInd: "Y" | "N" | "U" = "N"; // Also use "N" after a 10-second timeout.
+   // In the callback handler, when a method URL was returned:
+   const methodNotice = parseThreeDSMethodNotification(body);
+   if (!methodNotice.ok) throw methodNotice.error;
+   threeDSCompInd = methodNotice.value.threeDSMethodCompletion === "unknown"
+     ? "U"
+     : methodNotice.value.threeDSMethodCompletion;
+   ```
 
-The deprecated `Redsys` class still works and still signs with V1. Existing callers receive base64url parameters and signatures, and `Ds_Merchant_Amount` is now a JSON string. Invalid orders and non-integer amounts throw `PaymentError` before signing. `isMerchantSignatureValid` returns `false` for malformed input instead of throwing.
+3. **Request authentication on the server.** Send the browser facts to your server and call `client.processPayment` with the same `order`, `amount`, and `card`. REST needs all the browser fields below in `emv3ds`; set `threeDSInfo: "AuthenticationData"`, the identifiers from step 1, the completion indicator from step 2, and a public HTTPS `notificationURL` for the ACS result. Manual §6.5.3, pp.25–27.
 
-**1.x**
+   | `emv3ds` field             | Source                                                                      |
+   | -------------------------- | --------------------------------------------------------------------------- |
+   | `browserAcceptHeader`      | The merchant server's incoming HTTP `Accept` header for the browser request |
+   | `browserUserAgent`         | `navigator.userAgent`                                                       |
+   | `browserJavaEnabled`       | `navigator.javaEnabled?.() ?? false`                                        |
+   | `browserJavascriptEnabled` | `true` when this browser script runs                                        |
+   | `browserLanguage`          | `navigator.language`                                                        |
+   | `browserColorDepth`        | `String(screen.colorDepth)`                                                 |
+   | `browserScreenHeight`      | `String(screen.height)`                                                     |
+   | `browserScreenWidth`       | `String(screen.width)`                                                      |
+   | `browserTZ`                | `String(new Date().getTimezoneOffset())`                                    |
+
+   ```ts
+   const first = await client.processPayment({
+     order, amount, card,
+     emv3ds: {
+       threeDSInfo: "AuthenticationData", protocolVersion, threeDSServerTransID,
+       threeDSCompInd, notificationURL,
+       browserAcceptHeader, browserUserAgent, browserJavaEnabled,
+       browserJavascriptEnabled, browserLanguage, browserColorDepth,
+       browserScreenHeight, browserScreenWidth, browserTZ,
+     },
+   });
+   ```
+
+4. **Present a challenge if required.** For `first.outcome === "challengeRequired"`, render `createChallengeForm(first.challenge)` in the browser. Its `creq` field is POSTed to `challenge.acsURL`. The ACS POSTs `cres` to the `notificationURL` from step 3. An `authorised` or `denied` result ends the flow; an `error` result needs error handling. Manual §6.5.4, p.27.
+
+   ```ts
+   if (first.outcome === "challengeRequired") {
+     const challengeForm = createChallengeForm(first.challenge);
+     // Render challengeForm as a browser POST form for the ACS.
+   }
+   ```
+
+5. **Finish on the server.** In the ACS callback handler, call `parseChallengeNotification(body)` and preserve its verbatim `cres`. Then call `client.processPayment` again with `threeDSInfo: "ChallengeResponse"`, the retained identifiers, and `cres`. Resend the card data on this request. Handle all four `PaymentResult` outcomes as in the quick start. Manual §6.5.5, pp.28–29.
+
+   ```ts
+   const notice = parseChallengeNotification(body);
+   if (!notice.ok) throw notice.error;
+   const final = await client.processPayment({
+     order, amount, card,
+     emv3ds: { threeDSInfo: "ChallengeResponse", protocolVersion, threeDSServerTransID, cres: notice.value.cres },
+   });
+   ```
+
+## Notifications
+
+Give `parseRestNotification` the raw JSON request body or a parsed object and the merchant key. It checks the signed envelope before returning `parameters` and `outcome`. Match the verified order, amount, and merchant code to your records, then update the payment idempotently: Redsys may retry a notification. Manual §3, pp.15–16. SOAP and redirection notification parsers are [planned](docs/roadmap.md).
 
 ```ts
-const signature = new Redsys(params).createMerchantSignature(secret);
+const notice = await parseRestNotification(requestBody, merchantKey);
+if (!notice.ok) {
+  switch (notice.reason) {
+    case "invalid-signature":
+      break; // Reject the body.
+    case "unsupported-version":
+      break; // Inspect notice.version.
+    case "malformed":
+      break; // Inspect notice.error.
+  }
+} else if (notice.outcome === "authorised") {
+  // Record notice.parameters.Ds_Order once.
+} else {
+  // Record the denied outcome once.
+}
 ```
 
-**2.0**
+The fourth branch is the successful `ok: true` branch, with `outcome: "authorised" | "denied"`. The parser's failure reasons are `invalid-signature`, `unsupported-version`, and `malformed`. Manual §3, pp.15–16.
+
+## Endpoints and test data
+
+| Integration        | Test                                                        | Production                                          |
+| ------------------ | ----------------------------------------------------------- | --------------------------------------------------- |
+| Redirection        | `https://sis-t.redsys.es:25443/sis/realizarPago`            | `https://sis.redsys.es/sis/realizarPago`            |
+| iniciaPeticionREST | `https://sis-t.redsys.es:25443/sis/rest/iniciaPeticionREST` | `https://sis.redsys.es/sis/rest/iniciaPeticionREST` |
+| trataPeticionREST  | `https://sis-t.redsys.es:25443/sis/rest/trataPeticionREST`  | `https://sis.redsys.es/sis/rest/trataPeticionREST`  |
+
+Public sandbox merchant: `999008881`; terminal: `001`; key: `sq7HjrUOBfKmC576ILgskD5srU870gJ7`. Use any future expiry and CVV `123` for the cards below. CVV `999` or an amount ending in `96` denies; amounts ending in `72`, `73`, or `74` produce the corresponding test denial codes. Manual §12, pp.44–47; [Tarjetas y entornos de prueba](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/tarjetas-y-entornos-de-prueba/).
+
+| Card               | Test path                                |
+| ------------------ | ---------------------------------------- |
+| `4548810000000003` | Visa EMV3DS 2.2                          |
+| `4548814479727229` | Frictionless 2.1                         |
+| `4918019160034602` | Frictionless 2.1 with `threeDSMethodURL` |
+| `4548817212493017` | Challenge 2.1                            |
+| `4918019199883839` | Challenge 2.1 with `threeDSMethodURL`    |
+
+## Errors
+
+| Typed error              | Meaning                                                                                  |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `PaymentError`           | Base error for invalid key, order, amount, malformed parameters, or unsupported version. |
+| `TransportError`         | Network, timeout, or non-2xx HTTP failure; inspect `code` and optional `status`.         |
+| `ResponseSignatureError` | A REST response signature does not match its received parameters.                        |
+| `SisError`               | Redsys returned `errorCode`; inspect `sisCode` and optional `httpStatus`.                |
+| `InvalidResponseError`   | The REST response envelope or decoded fields are invalid.                                |
+
+`error` means the request or response could not be trusted or completed. `denied` means a verified Redsys response declined the operation. `challengeRequired` means a verified response asks the cardholder to authenticate with the ACS; it is not a denial. Manual §3, pp.15–16; §6.5.4, p.27.
+
+| `errorCode`       | Meaning                                             |
+| ----------------- | --------------------------------------------------- |
+| `SIS0042`         | Signature error.                                    |
+| `SIS0051`         | Repeated order.                                     |
+| `SIS0054`         | Original operation for refund not found.            |
+| `SIS0056`         | Original operation was not authorised.              |
+| `SIS0057`         | Refund exceeds the allowed amount.                  |
+| `SIS0063`         | Invalid card number.                                |
+| `SIS0071`         | Expired card.                                       |
+| `SIS0075`         | Order length outside 4–12 characters.               |
+| `SIS0126`         | Duplicate operation.                                |
+| `SIS0217`         | Invalid CVV2 format.                                |
+| `SIS0260`         | Invalid SIS input.                                  |
+| `SIS0429`         | Invalid `Ds_SignatureVersion`.                      |
+| `SIS0430`         | `Ds_MerchantParameters` cannot be decoded.          |
+| `SIS0431`         | Malformed JSON in merchant parameters.              |
+| `SIS0444`         | Signature type differs from terminal configuration. |
+| `SIS0568–SIS0594` | `iniciaPeticion` or EMV3DS rejection range.         |
+| `SIS0616`         | Invalid `Ds_Merchant_Excep_SCA`.                    |
+
+These SIS code descriptions come from _Parámetros xlsx, hoja Errores SIS_; see [Redsys input and output parameters](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/). Manual §15, p.50 discusses `SIS0042`.
+
+| `Ds_Response`       | Meaning                                                |
+| ------------------- | ------------------------------------------------------ |
+| `0000–0099`         | Authorised payment or preauthorisation.                |
+| `900`               | Authorised refund or confirmation.                     |
+| `400`               | Authorised cancellation.                               |
+| `172`, `173`, `174` | Sandbox denial codes selected by CVV or amount suffix. |
+| Other values        | Denied for the requested transaction type.             |
+
+The authorised ranges depend on transaction type. Manual §3, pp.15–16; §12, pp.44–47.
+
+## Signature versions and the 3DES decision
+
+`HMAC_SHA512_V2` is the default; set `signatureVersion: "HMAC_SHA256_V1"` on `createRedsysClient` for V1. V1 key derivation requires 3DES, which WebCrypto does not provide, so this package ships one TypeScript 3DES file used only for that derivation and tested against the manual's vector. V2 uses WebCrypto AES-128-CBC and HMAC-SHA-512. This keeps V1 available on non-Node runtimes at the cost of hand-written cryptography in a narrow, vector-tested path. Manual Anexo 2, pp.62–63; [Firmar una operación](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/firmar-una-operacion/).
+
+## Base64 and the two manual inconsistencies
+
+The library emits unpadded base64url for `Ds_MerchantParameters` and `Ds_Signature`; it accepts standard base64 and base64url, with or without padding, on input. Manual §3, pp.11–13; [Firmar una operación](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/firmar-una-operacion/).
+
+Manual §3, p.11 says `HMAC_SHA512_V1`. The developer site and the manual's own change log identify the current value as `HMAC_SHA512_V2`, so this package treats the p.11 value as a typo. Manual §3, p.12 says “Base 64” for merchant parameters, while p.13 and the developer site use base64url; this package emits unpadded base64url and accepts both alphabets. [Firmar una operación](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/firmar-una-operacion/).
+
+## Migrating from 2.0
+
+- Signing and verification now use async WebCrypto: await `createRedirectRequest`, `createPaymentRequest`, `verifyNotification`, and the `Redsys` façade's signing and verification methods.
+- An empty `Ds_Merchant_MerchantURL` is omitted from the wire parameters.
+- `TransactionType` and `ScaExemption` are literal unions.
+- Everything else in the 2.0 public surface keeps its name.
 
 ```ts
-const signature = createRedirectRequest(params, {
-  merchantKey: parseMerchantKey(secret),
-  version: "HMAC_SHA256_V1",
-}).fields.Ds_Signature;
+// Before (2.0):
+const request = createRedirectRequest(parameters, { merchantKey });
+const signature = request.fields.Ds_Signature;
+// Now (3.0):
+const request = await createRedirectRequest(parameters, { merchantKey });
+const signature = request.fields.Ds_Signature;
 ```
 
-For the new call, construct `params` with `parseOrderId` and `toAmountInCents` as shown above.
+## Layout and portability
 
-## Layout
-
-Modules are split by responsibility: `signature/`, `merchant/`, `transport/`, and `notification/`. `src/index.ts` is the only public code surface, and `.` is the only code entry in the `exports` map. CI enforces dependency rules with dependency-cruiser.
+The modules are `signature/`, `merchant/`, `transport/`, `notification/`, `threeds/`, and `client.ts`. `src/index.ts` is the single public entry. Dependency direction is enforced by dependency-cruiser, and the portability test runs signing, REST processing, and notification verification without Node's Buffer. Package output is checked with `publint` and `attw`.
 
 ## Useful resources
 
-- Official Redsys [documentation](https://canales.redsys.es/canales/ayuda/documentacion/Manual%20integracion%20para%20conexion%20por%20Redireccion.pdf)
-- [Test Parameters](https://pagosonline.redsys.es/entornosPruebas.html)
+- [Authorisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/)
+- [Preauthorisations and confirmations](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/preautorizaciones-y-confirmaciones/)
+- [Refund or cancel a payment](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/devolver-o-anular-un-pago/)
+- [Card authentication](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operacion-autenticacion/)
+- [Sign an operation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/firmar-una-operacion/)
+- [SCA and PSD2](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/)
+- [Input and output parameters](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/)
+- [Test cards and environments](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/tarjetas-y-entornos-de-prueba/)
+- [REST integration](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/)
+- [Tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/)
+- [Redsys manual download area](https://pagosonline.redsys.es/download/1738)

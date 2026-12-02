@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { PaymentError } from "./errors";
+import { base64ToBytes, bytesToBase64, toBase64Url } from "./merchant/codec";
 import { parseOrderId } from "./merchant/order";
 import { Redsys } from "./redsys";
 import { parseMerchantKey } from "./signature/key";
@@ -41,105 +42,107 @@ describe("Redsys deprecated facade", () => {
     const encoded = redsys.createMerchantParameters();
     expect(encoded).toBe(expectedParameters);
     expect(encoded).not.toBe(legacyParametersBase64Url);
-    expect(JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"))).toEqual({
+    expect(JSON.parse(new TextDecoder().decode(base64ToBytes(encoded)))).toEqual({
       ...merchantParameters,
       Ds_Merchant_Amount: "1000",
     });
   });
 
-  it("signs the encoded block with V1", () => {
+  it("signs the encoded block with V1", async () => {
     const encoded = redsys.createMerchantParameters();
-    expect(redsys.createMerchantSignature(secret)).toBe(expectedSignature);
+    expect(await redsys.createMerchantSignature(secret)).toBe(expectedSignature);
     expect(expectedSignature).not.toBe(legacySignatureBase64Url);
-    expect(redsys.createMerchantSignature(secret)).toBe(
-      createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(
+    expect(await redsys.createMerchantSignature(secret)).toBe(
+      await createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(
         encoded as MerchantParametersB64,
         parseOrderId(merchantParameters.Ds_Merchant_Order),
       ),
     );
   });
 
-  it("retains the 1.x pinned values after the mechanical alphabet conversion", () => {
-    const originalParameters = Buffer.from(legacyParametersBase64Url, "base64url").toString(
-      "base64",
-    );
-    expect(JSON.parse(Buffer.from(originalParameters, "base64").toString("utf8"))).toEqual(
+  it("retains the 1.x pinned values after the mechanical alphabet conversion", async () => {
+    const originalParameters = bytesToBase64(base64ToBytes(legacyParametersBase64Url));
+    expect(JSON.parse(new TextDecoder().decode(base64ToBytes(originalParameters)))).toEqual(
       merchantParameters,
     );
     expect(
-      createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(
+      await createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(
         originalParameters as MerchantParametersB64,
         parseOrderId(merchantParameters.Ds_Merchant_Order),
       ),
     ).toBe(legacySignatureBase64Url);
   });
 
-  it("signs the raw received notification parameters", () => {
-    expect(redsys.createMerchantSignatureNotif(secret, notificationParameters)).toBe(
+  it("signs the raw received notification parameters", async () => {
+    expect(await redsys.createMerchantSignatureNotif(secret, notificationParameters)).toBe(
       notificationSignature,
     );
   });
 
-  it("returns true for a valid notification signature and false for invalid input", () => {
+  it("returns true for a valid notification signature and false for invalid input", async () => {
     expect(
-      redsys.isMerchantSignatureValid(`${notificationSignature}=`, secret, notificationParameters),
+      await redsys.isMerchantSignatureValid(
+        `${notificationSignature}=`,
+        secret,
+        notificationParameters,
+      ),
     ).toBe(true);
     expect(
-      redsys.isMerchantSignatureValid(
+      await redsys.isMerchantSignatureValid(
         `${notificationSignature.slice(0, -1)}A`,
         secret,
         notificationParameters,
       ),
     ).toBe(false);
-    expect(redsys.isMerchantSignatureValid(notificationSignature, secret, "%%%garbage")).toBe(
+    expect(await redsys.isMerchantSignatureValid(notificationSignature, secret, "%%%garbage")).toBe(
       false,
     );
-    expect(redsys.isMerchantSignatureValid(notificationSignature, secret, "")).toBe(false);
+    expect(await redsys.isMerchantSignatureValid(notificationSignature, secret, "")).toBe(false);
     expect(
-      redsys.isMerchantSignatureValid(
+      await redsys.isMerchantSignatureValid(
         notificationSignature,
         secret,
-        Buffer.from("not json").toString("base64"),
+        bytesToBase64(new TextEncoder().encode("not json")),
       ),
     ).toBe(false);
   });
 
-  it("reports malformed notification parameters", () => {
-    expect(() => redsys.createMerchantSignatureNotif(secret, "%%%garbage")).toThrowError(
+  it("reports malformed notification parameters", async () => {
+    await expect(redsys.createMerchantSignatureNotif(secret, "%%%garbage")).rejects.toThrowError(
       expect.objectContaining({ code: "malformed-parameters" }),
     );
   });
 
-  it("rejects a numeric notification order as malformed", () => {
-    const params = Buffer.from(JSON.stringify({ Ds_Order: 1234567890 })).toString("base64url");
+  it("rejects a numeric notification order as malformed", async () => {
+    const params = toBase64Url(JSON.stringify({ Ds_Order: 1234567890 }));
     const client = new Redsys();
-    expect(() => client.createMerchantSignatureNotif(secret, params)).toThrowError(
+    await expect(client.createMerchantSignatureNotif(secret, params)).rejects.toThrowError(
       expect.objectContaining({ code: "malformed-parameters" }),
     );
   });
 
-  it("rejects the empty default order and non-integer amounts before signing", () => {
-    expect(() => new Redsys().createMerchantSignature(secret)).toThrowError(PaymentError);
-    expect(() => new Redsys().createMerchantSignature(secret)).toThrowError(
+  it("rejects the empty default order and non-integer amounts before signing", async () => {
+    await expect(new Redsys().createMerchantSignature(secret)).rejects.toThrowError(PaymentError);
+    await expect(new Redsys().createMerchantSignature(secret)).rejects.toThrowError(
       expect.objectContaining({ code: "invalid-order" }),
     );
-    expect(() =>
+    await expect(
       new Redsys({ ...merchantParameters, Ds_Merchant_Amount: 1.5 }).createMerchantSignature(
         secret,
       ),
-    ).toThrowError(expect.objectContaining({ code: "invalid-amount" }));
+    ).rejects.toThrowError(expect.objectContaining({ code: "invalid-amount" }));
   });
 
-  it("keeps constructor, setter, and fluent setup equivalent", () => {
+  it("keeps constructor, setter, and fluent setup equivalent", async () => {
     const constructorStyle = new Redsys(merchantParameters);
     const fluentStyle = new Redsys().setMerchantParameters(merchantParameters);
     expect(constructorStyle.createMerchantParameters()).toBe(redsys.createMerchantParameters());
     expect(fluentStyle.createMerchantParameters()).toBe(redsys.createMerchantParameters());
-    expect(constructorStyle.createMerchantSignature(secret)).toBe(
-      redsys.createMerchantSignature(secret),
+    expect(await constructorStyle.createMerchantSignature(secret)).toBe(
+      await redsys.createMerchantSignature(secret),
     );
-    expect(fluentStyle.createMerchantSignature(secret)).toBe(
-      redsys.createMerchantSignature(secret),
+    expect(await fluentStyle.createMerchantSignature(secret)).toBe(
+      await redsys.createMerchantSignature(secret),
     );
     expect(fluentStyle.merchantParameters).toBe(merchantParameters);
   });

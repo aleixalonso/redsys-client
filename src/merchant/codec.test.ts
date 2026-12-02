@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  bytesToBase64,
   decodeMerchantParameters,
   encodeMerchantParameters,
   fromBase64,
@@ -18,7 +19,9 @@ test("codec round trips Unicode JSON", () => {
   const source = { name: "niño 😀" };
   const encoded = encodeMerchantParameters(source);
   expect(decodeMerchantParameters(encoded)).toEqual({ ok: true, value: source });
-  expect(decodeMerchantParameters(Buffer.from(JSON.stringify(source)).toString("base64"))).toEqual({
+  expect(
+    decodeMerchantParameters(bytesToBase64(new TextEncoder().encode(JSON.stringify(source)))),
+  ).toEqual({
     ok: true,
     value: source,
   });

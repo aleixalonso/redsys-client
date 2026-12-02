@@ -1,11 +1,13 @@
 import { PaymentError } from "../errors";
 import { decodeMerchantParameters, normalizeBase64 } from "../merchant/codec";
 import { parseOrderId } from "../merchant/order";
+import { isAuthorisedResponse } from "../merchant/response";
 import { constantTimeEqual } from "../signature/compare";
 import { createSigner, isSignatureVersion } from "../signature/signer";
 import type { MerchantKey, MerchantParametersB64 } from "../signature/types";
 import type { NotificationParameters, NotificationResult } from "./result";
 
+/** Signed Ds_SignatureVersion, Ds_MerchantParameters, and Ds_Signature fields received from Redsys. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export interface NotificationEnvelope {
   readonly signatureVersion: string;
   readonly merchantParameters: string;
@@ -31,11 +33,22 @@ function isNotificationParameters(
   );
 }
 
-export function verifyNotification(
+/** Verify the received Ds_Signature over Ds_MerchantParameters. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
+export async function verifyNotification(
   envelope: NotificationEnvelope,
   merchantKey: MerchantKey,
-): NotificationResult {
-  const version = envelope.signatureVersion;
+): Promise<NotificationResult> {
+  const version = envelope?.signatureVersion;
+  if (
+    typeof version !== "string" ||
+    typeof envelope?.merchantParameters !== "string" ||
+    typeof envelope?.signature !== "string"
+  )
+    return {
+      ok: false,
+      reason: "malformed",
+      error: new PaymentError("malformed-parameters", "Notification envelope is malformed"),
+    };
   if (!isSignatureVersion(version)) {
     return { ok: false, reason: "unsupported-version", version };
   }
@@ -56,7 +69,7 @@ export function verifyNotification(
     const received = normalizeBase64(envelope.signature);
     if (received === null) return { ok: false, reason: "invalid-signature" };
     // The posted parameter text is authenticated verbatim, including its original base64 alphabet and padding.
-    const expected = createSigner(version, merchantKey).sign(
+    const expected = await createSigner(version, merchantKey).sign(
       envelope.merchantParameters as MerchantParametersB64,
       order,
     );
@@ -64,7 +77,14 @@ export function verifyNotification(
     if (normalizedExpected === null || !constantTimeEqual(received, normalizedExpected)) {
       return { ok: false, reason: "invalid-signature" };
     }
-    return { ok: true, version, parameters: { ...decoded.value, Ds_Order: order } };
+    return {
+      ok: true,
+      version,
+      outcome: isAuthorisedResponse(decoded.value.Ds_Response, decoded.value.Ds_TransactionType)
+        ? "authorised"
+        : "denied",
+      parameters: { ...decoded.value, Ds_Order: order },
+    };
   } catch (cause) {
     return {
       ok: false,

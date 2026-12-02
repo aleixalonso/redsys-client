@@ -1,0 +1,390 @@
+import {
+  InvalidResponseError,
+  PaymentError,
+  ResponseSignatureError,
+  SisError,
+  TransportError,
+} from "./errors";
+import { decodeMerchantParameters, normalizeBase64 } from "./merchant/codec";
+import { type OrderId, parseOrderId } from "./merchant/order";
+import type {
+  AmountInCents,
+  CofType,
+  CurrencyCode,
+  Emv3ds,
+  MerchantParameters,
+  ScaExemption,
+  TransactionType,
+} from "./merchant/parameters";
+import { isAuthorisedResponse } from "./merchant/response";
+import { constantTimeEqual } from "./signature/compare";
+import { createSigner, DEFAULT_SIGNATURE_VERSION, isSignatureVersion } from "./signature/signer";
+import type { MerchantKey, MerchantParametersB64, SignatureVersion } from "./signature/types";
+import type { ThreeDSChallenge } from "./threeds/forms";
+
+export type { ThreeDSChallenge } from "./threeds/forms";
+
+import { createFetchTransport, type HttpResponse, type HttpTransport } from "./transport/http";
+import { createPaymentRequest, type PaymentRequest, REDSYS_REST_ENDPOINTS } from "./transport/rest";
+
+/** Configuration for Ds_Merchant_* REST requests. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
+export interface RedsysClientOptions {
+  readonly merchantKey: MerchantKey;
+  readonly merchantCode: string;
+  readonly terminal: string;
+  readonly environment?: "test" | "production";
+  readonly endpoint?: string;
+  readonly initiateEndpoint?: string;
+  readonly signatureVersion?: SignatureVersion;
+  readonly transport?: HttpTransport;
+  readonly timeoutMs?: number;
+  readonly currency?: CurrencyCode;
+  readonly merchantUrl?: string;
+}
+
+/** Card fields mapped to Ds_Merchant_Pan, Ds_Merchant_ExpiryDate and Ds_Merchant_CVV2. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operacion-autenticacion/ */
+export interface CardData {
+  pan: string;
+  expiryDate: string;
+  cvv2?: string;
+}
+
+/** Payment method codes sent as Ds_Merchant_PayMethods. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export type PayMethod = "z" | "p" | "C";
+
+/** Credential-on-file fields sent as Ds_Merchant_Cof_*. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/ */
+export interface CofData {
+  readonly ini?: "S" | "N";
+  readonly txnid?: string;
+  readonly type?: CofType;
+}
+
+/** English input mapped to a Ds_Merchant_* payment or preauthorisation request. Manual §3, pp.11–13; §6.5.3, pp.25–27. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/ */
+export interface PaymentInput {
+  readonly order: OrderId;
+  readonly amount: AmountInCents;
+  readonly currency?: CurrencyCode;
+  readonly description?: string;
+  readonly merchantData?: string;
+  readonly merchantUrl?: string;
+  readonly urlOk?: string;
+  readonly urlKo?: string;
+  readonly titular?: string;
+  readonly consumerLanguage?: string;
+  readonly card?: CardData;
+  readonly emv3ds?: Emv3ds;
+  readonly excepSca?: ScaExemption;
+  readonly payMethods?: PayMethod;
+  readonly cof?: CofData;
+}
+
+/** English input for confirmation, refund or cancellation Ds_Merchant_* fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/devolver-o-anular-un-pago/ */
+export interface TransactionInput {
+  readonly order: OrderId;
+  readonly amount: AmountInCents;
+  readonly currency?: CurrencyCode;
+  readonly authorisationCode?: string;
+  readonly transactionDate?: string;
+  readonly merchantData?: string;
+}
+
+/** Card authentication input for iniciaPeticionREST. Manual §6.5.1, pp.23–24. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operacion-autenticacion/ */
+export interface CardCheckInput {
+  readonly order: OrderId;
+  readonly amount: AmountInCents;
+  readonly currency?: CurrencyCode;
+  readonly card: CardData;
+  readonly transactionType?: TransactionType;
+  readonly emv3ds?: Emv3ds;
+}
+
+/** Decoded, signed Ds_* response parameters. Manual §3, pp.15–16. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export interface PaymentResponseParameters {
+  readonly Ds_Order: OrderId;
+  readonly Ds_Response: string;
+  readonly Ds_Amount: string;
+  readonly Ds_Currency: string;
+  readonly Ds_MerchantCode: string;
+  readonly Ds_Terminal?: string;
+  readonly Ds_TransactionType?: string;
+  readonly Ds_AuthorisationCode?: string;
+  readonly Ds_SecurePayment?: string;
+  readonly Ds_Card_Brand?: string;
+  readonly Ds_Card_Country?: string;
+  readonly Ds_Card_Type?: string;
+  readonly Ds_CardNumber?: string;
+  readonly Ds_MerchantData?: string;
+  readonly Ds_EMV3DS?: Emv3ds;
+  readonly [field: string]: unknown;
+}
+
+/** Result of a signed trataPeticionREST request, classified by Ds_Response. Manual §3, pp.15–16. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/ */
+export type PaymentResult =
+  | {
+      readonly outcome: "authorised";
+      readonly version: SignatureVersion;
+      readonly parameters: PaymentResponseParameters;
+    }
+  | {
+      readonly outcome: "denied";
+      readonly version: SignatureVersion;
+      readonly responseCode: string;
+      readonly parameters: PaymentResponseParameters;
+    }
+  | {
+      readonly outcome: "challengeRequired";
+      readonly version: SignatureVersion;
+      readonly challenge: ThreeDSChallenge;
+      readonly parameters: PaymentResponseParameters;
+    }
+  | { readonly outcome: "error"; readonly error: PaymentError };
+
+/** Result of a signed iniciaPeticionREST card check. Manual §6.5.1, pp.23–24. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operacion-autenticacion/ */
+export type CardCheckResult =
+  | {
+      readonly outcome: "ok";
+      readonly version: SignatureVersion;
+      readonly order: OrderId;
+      readonly protocolVersion: string;
+      readonly threeDSServerTransID: string;
+      readonly threeDSMethodURL?: string;
+      readonly psd2: boolean;
+      readonly parameters: Record<string, unknown>;
+    }
+  | { readonly outcome: "error"; readonly error: PaymentError };
+
+/** REST operations mapped to Ds_Merchant_TransactionType 0, 1, 2, 3, 9 and iniciaPeticion. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
+export interface RedsysClient {
+  createPaymentRequest(
+    input: PaymentInput,
+    options?: { endpoint?: string },
+  ): Promise<PaymentRequest>;
+  processPayment(input: PaymentInput): Promise<PaymentResult>;
+  preauthorize(input: PaymentInput): Promise<PaymentResult>;
+  confirm(input: TransactionInput): Promise<PaymentResult>;
+  refund(input: TransactionInput): Promise<PaymentResult>;
+  cancel(input: TransactionInput): Promise<PaymentResult>;
+  checkCard(input: CardCheckInput): Promise<CardCheckResult>;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function field(value: Record<string, unknown>, key: string): string {
+  if (typeof value[key] !== "string") throw new InvalidResponseError(`Missing or invalid ${key}`);
+  return value[key] as string;
+}
+function asError(cause: unknown): PaymentError {
+  return cause instanceof PaymentError
+    ? cause
+    : new TransportError("transport", "Redsys request failed", { cause });
+}
+
+/** Create a client for signed Redsys REST operations. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
+export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
+  const endpoints = REDSYS_REST_ENDPOINTS[options.environment ?? "production"];
+  const processEndpoint = options.endpoint ?? endpoints.process;
+  const initiateEndpoint = options.initiateEndpoint ?? endpoints.initiate;
+  const version = options.signatureVersion ?? DEFAULT_SIGNATURE_VERSION;
+  const transport = options.transport ?? createFetchTransport({ timeoutMs: options.timeoutMs });
+  const base = (
+    order: OrderId,
+    amount: AmountInCents,
+    type: TransactionType,
+    currency?: CurrencyCode,
+  ): MerchantParameters => ({
+    Ds_Merchant_MerchantCode: options.merchantCode,
+    Ds_Merchant_Terminal: options.terminal,
+    Ds_Merchant_Order: order,
+    Ds_Merchant_Amount: amount,
+    Ds_Merchant_Currency: currency ?? options.currency ?? "978",
+    Ds_Merchant_TransactionType: type,
+    ...(options.merchantUrl ? { Ds_Merchant_MerchantURL: options.merchantUrl } : {}),
+  });
+  const paymentParameters = (input: PaymentInput, type: TransactionType): MerchantParameters => ({
+    ...base(input.order, input.amount, type, input.currency),
+    ...(input.merchantUrl || options.merchantUrl
+      ? { Ds_Merchant_MerchantURL: input.merchantUrl || options.merchantUrl }
+      : {}),
+    Ds_Merchant_ProductDescription: input.description,
+    Ds_Merchant_MerchantData: input.merchantData,
+    Ds_Merchant_UrlOK: input.urlOk,
+    Ds_Merchant_UrlKO: input.urlKo,
+    Ds_Merchant_Titular: input.titular,
+    Ds_Merchant_ConsumerLanguage: input.consumerLanguage,
+    Ds_Merchant_Pan: input.card?.pan,
+    Ds_Merchant_ExpiryDate: input.card?.expiryDate,
+    Ds_Merchant_CVV2: input.card?.cvv2,
+    Ds_Merchant_EMV3DS: input.emv3ds,
+    Ds_Merchant_Excep_SCA: input.excepSca,
+    Ds_Merchant_PayMethods: input.payMethods,
+    Ds_Merchant_Cof_Ini: input.cof?.ini,
+    Ds_Merchant_Cof_Txnid: input.cof?.txnid,
+    Ds_Merchant_Cof_Type: input.cof?.type,
+  });
+  const transactionParameters = (
+    input: TransactionInput,
+    type: TransactionType,
+  ): MerchantParameters => ({
+    ...base(input.order, input.amount, type, input.currency),
+    Ds_Merchant_AuthorisationCode: input.authorisationCode,
+    Ds_Merchant_TransactionDate: input.transactionDate,
+    Ds_Merchant_MerchantData: input.merchantData,
+  });
+  const send = async (
+    parameters: MerchantParameters,
+    endpoint: string,
+  ): Promise<{ version: SignatureVersion; value: Record<string, unknown> }> => {
+    const request = await createPaymentRequest(parameters, {
+      merchantKey: options.merchantKey,
+      version,
+      endpoint,
+    });
+    let response: HttpResponse;
+    try {
+      response = await transport.send({
+        url: request.url,
+        method: request.method,
+        headers: { ...request.headers },
+        body: JSON.stringify(request.body),
+      });
+    } catch (cause) {
+      throw asError(cause);
+    }
+    // HTTP errors precede signed envelope processing. Manual §3, pp.15–16.
+    if (response.status < 200 || response.status >= 300)
+      throw new TransportError("http-status", `Redsys HTTP ${response.status}`, {
+        status: response.status,
+      });
+    let envelope: unknown;
+    try {
+      envelope = JSON.parse(response.body);
+    } catch (cause) {
+      throw new InvalidResponseError("REST response is not JSON", cause);
+    }
+    if (!record(envelope)) throw new InvalidResponseError("REST response is not an object");
+    if (typeof envelope.errorCode === "string")
+      throw new SisError(envelope.errorCode, response.status);
+    const receivedVersion = field(envelope, "Ds_SignatureVersion");
+    const encoded = field(envelope, "Ds_MerchantParameters");
+    const signature = field(envelope, "Ds_Signature");
+    if (!isSignatureVersion(receivedVersion))
+      throw new InvalidResponseError("Unsupported response signature version");
+    const decoded = decodeMerchantParameters(encoded);
+    if (!decoded.ok) throw new InvalidResponseError("Invalid Ds_MerchantParameters", decoded.error);
+    const order = field(decoded.value, "Ds_Order");
+    let parsedOrder: OrderId;
+    try {
+      parsedOrder = parseOrderId(order);
+    } catch (cause) {
+      throw new InvalidResponseError("Invalid Ds_Order", cause);
+    }
+    const expected = await createSigner(receivedVersion, options.merchantKey).sign(
+      encoded as MerchantParametersB64,
+      parsedOrder,
+    );
+    const normalized = normalizeBase64(signature);
+    if (normalized === null || !constantTimeEqual(normalized, normalizeBase64(expected) ?? ""))
+      throw new ResponseSignatureError();
+    return { version: receivedVersion, value: decoded.value };
+  };
+  const payment = async (parameters: MerchantParameters): Promise<PaymentResult> => {
+    try {
+      const response = await send(parameters, processEndpoint);
+      const value = response.value;
+      for (const key of ["Ds_Response", "Ds_Amount", "Ds_Currency", "Ds_MerchantCode"])
+        field(value, key);
+      const decoded = {
+        ...value,
+        Ds_Order: parseOrderId(field(value, "Ds_Order")),
+      } as PaymentResponseParameters;
+      const emv = value.Ds_EMV3DS;
+      if (
+        record(emv) &&
+        emv.threeDSInfo === "ChallengeRequest" &&
+        typeof emv.acsURL === "string" &&
+        typeof emv.creq === "string"
+      ) {
+        return {
+          outcome: "challengeRequired",
+          version: response.version,
+          challenge: {
+            acsURL: emv.acsURL,
+            creq: emv.creq,
+            protocolVersion: typeof emv.protocolVersion === "string" ? emv.protocolVersion : "",
+            ...(typeof emv.threeDSServerTransID === "string"
+              ? { threeDSServerTransID: emv.threeDSServerTransID }
+              : {}),
+          },
+          parameters: decoded,
+        };
+      }
+      const responseCode = decoded.Ds_Response;
+      return isAuthorisedResponse(
+        responseCode,
+        typeof value.Ds_TransactionType === "string"
+          ? value.Ds_TransactionType
+          : parameters.Ds_Merchant_TransactionType,
+      )
+        ? { outcome: "authorised", version: response.version, parameters: decoded }
+        : { outcome: "denied", version: response.version, responseCode, parameters: decoded };
+    } catch (cause) {
+      return {
+        outcome: "error",
+        error:
+          cause instanceof PaymentError
+            ? cause
+            : new InvalidResponseError("Invalid payment response", cause),
+      };
+    }
+  };
+  return {
+    createPaymentRequest: (input, override) =>
+      createPaymentRequest(paymentParameters(input, "0"), {
+        merchantKey: options.merchantKey,
+        version,
+        endpoint: override?.endpoint ?? processEndpoint,
+      }),
+    processPayment: (input) => payment(paymentParameters(input, "0")),
+    preauthorize: (input) => payment(paymentParameters(input, "1")),
+    confirm: (input) => payment(transactionParameters(input, "2")),
+    refund: (input) => payment(transactionParameters(input, "3")),
+    cancel: (input) => payment(transactionParameters(input, "9")),
+    async checkCard(input): Promise<CardCheckResult> {
+      try {
+        const parameters: MerchantParameters = {
+          ...base(input.order, input.amount, input.transactionType ?? "0", input.currency),
+          Ds_Merchant_Pan: input.card.pan,
+          Ds_Merchant_ExpiryDate: input.card.expiryDate,
+          Ds_Merchant_CVV2: input.card.cvv2,
+          Ds_Merchant_EMV3DS: input.emv3ds ?? { threeDSInfo: "CardData" },
+        };
+        const response = await send(parameters, initiateEndpoint);
+        const value = response.value;
+        const emv = value.Ds_EMV3DS;
+        if (!record(emv)) throw new InvalidResponseError("Missing Ds_EMV3DS");
+        const protocolVersion = field(emv, "protocolVersion");
+        const threeDSServerTransID = field(emv, "threeDSServerTransID");
+        const methodURL = emv.threeDSMethodURL;
+        return {
+          outcome: "ok",
+          version: response.version,
+          order: parseOrderId(field(value, "Ds_Order")),
+          protocolVersion,
+          threeDSServerTransID,
+          ...(typeof methodURL === "string" ? { threeDSMethodURL: methodURL } : {}),
+          psd2: value.Ds_Card_PSD2 === "Y",
+          parameters: value,
+        };
+      } catch (cause) {
+        return {
+          outcome: "error",
+          error:
+            cause instanceof PaymentError
+              ? cause
+              : new InvalidResponseError("Invalid card check response", cause),
+        };
+      }
+    },
+  };
+}

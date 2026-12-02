@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { PaymentError } from "../errors";
+import { bytesToBase64 } from "../merchant/codec";
 import { parseMerchantKey } from "./key";
 
 test("merchant key parser accepts 24 decoded bytes", () => {
@@ -9,8 +10,8 @@ test("merchant key parser accepts 24 decoded bytes", () => {
 test.each([
   "",
   "not base64!",
-  Buffer.alloc(23).toString("base64"),
-  Buffer.alloc(25).toString("base64"),
+  bytesToBase64(new Uint8Array(23)),
+  bytesToBase64(new Uint8Array(25)),
 ])("merchant key parser rejects invalid input without exposing it", (input) => {
   try {
     parseMerchantKey(input);

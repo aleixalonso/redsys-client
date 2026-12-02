@@ -18,13 +18,13 @@ const params: MerchantParameters = {
   Ds_Merchant_UrlOK: undefined,
 };
 
-test("redirect defaults to V2 and signs the exact encoded payload", () => {
-  const request = createRedirectRequest(params, { merchantKey });
+test("redirect defaults to V2 and signs the exact encoded payload", async () => {
+  const request = await createRedirectRequest(params, { merchantKey });
   expect(request.url).toBe(REDSYS_ENDPOINTS.production);
   expect(request.method).toBe("POST");
   expect(request.fields.Ds_SignatureVersion).toBe("HMAC_SHA512_V2");
   expect(request.fields.Ds_Signature).toBe(
-    createSigner("HMAC_SHA512_V2", merchantKey).sign(
+    await createSigner("HMAC_SHA512_V2", merchantKey).sign(
       request.fields.Ds_MerchantParameters,
       params.Ds_Merchant_Order,
     ),
@@ -37,8 +37,8 @@ test("redirect defaults to V2 and signs the exact encoded payload", () => {
   }
 });
 
-test("redirect supports V1 and endpoint override", () => {
-  const request = createRedirectRequest(params, {
+test("redirect supports V1 and endpoint override", async () => {
+  const request = await createRedirectRequest(params, {
     merchantKey,
     version: "HMAC_SHA256_V1",
     endpoint: "https://example.test/pay",
@@ -46,7 +46,7 @@ test("redirect supports V1 and endpoint override", () => {
   expect(request.url).toBe("https://example.test/pay");
   expect(request.fields.Ds_SignatureVersion).toBe("HMAC_SHA256_V1");
   expect(request.fields.Ds_Signature).toBe(
-    createSigner("HMAC_SHA256_V1", merchantKey).sign(
+    await createSigner("HMAC_SHA256_V1", merchantKey).sign(
       request.fields.Ds_MerchantParameters,
       params.Ds_Merchant_Order,
     ),
