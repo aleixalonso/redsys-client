@@ -399,6 +399,10 @@ const request = await createRedirectRequest(parameters, { merchantKey });
 const signature = request.fields.Ds_Signature;
 ```
 
+## Releases
+
+Releases are cut by semantic-release from conventional commits on `main`: it publishes to npm with provenance, tags the commit, and opens a GitHub Release. It does not commit back to the branch, so the `version` field in `package.json` no longer tracks what is published on npm — the tag and the GitHub Release are the source of truth, and that divergence is intended.
+
 ## Layout and portability
 
 The modules are `signature/`, `merchant/`, `transport/`, `notification/`, `threeds/`, and `client.ts`. `src/index.ts` is the single public entry. Dependency direction is enforced by dependency-cruiser, and the portability test runs signing, REST processing, and notification verification without Node's Buffer. Package output is checked with `publint` and `attw`.
