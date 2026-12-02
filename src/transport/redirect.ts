@@ -29,13 +29,13 @@ export interface RedirectRequest {
   };
 }
 
-export function createRedirectRequest(
+export async function createRedirectRequest(
   params: MerchantParameters,
   options: RedirectOptions,
-): RedirectRequest {
+): Promise<RedirectRequest> {
   const version = options.version ?? DEFAULT_SIGNATURE_VERSION;
   const encoded = encodeMerchantParameters(toWireParameters(params));
-  const signature = createSigner(version, options.merchantKey).sign(
+  const signature = await createSigner(version, options.merchantKey).sign(
     encoded,
     params.Ds_Merchant_Order,
   );

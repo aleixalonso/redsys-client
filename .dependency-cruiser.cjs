@@ -20,11 +20,14 @@ module.exports = {
       },
       to: { path: "^src/signature/(sha256-v1|sha512-v2)\\.ts$" },
     },
-    // src/index.ts and src/redsys.ts are public composition points. Other modules reach the codec through their own layer.
+    // Signature adapters use the shared portable base64 codec for key and digest bytes; other modules reach it through their own layer.
     {
       name: "codec-internal",
       severity: "error",
-      from: { pathNot: "^src/(merchant|notification|transport)/|^src/(index|redsys)\\.ts$" },
+      from: {
+        pathNot:
+          "^src/(merchant|notification|signature|transport)/|^src/(index|redsys)(\\.test)?\\.ts$",
+      },
       to: { path: "^src/merchant/codec\\.ts$" },
     },
     {

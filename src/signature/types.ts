@@ -10,5 +10,5 @@ export type SignatureB64 = string & { readonly [signatureBrand]: true };
 
 export interface Signer {
   readonly version: SignatureVersion;
-  sign(parameters: MerchantParametersB64, order: OrderId): SignatureB64;
+  sign(parameters: MerchantParametersB64, order: OrderId): Promise<SignatureB64>;
 }

@@ -56,14 +56,14 @@ export class Redsys {
   }
 
   /** @deprecated Use createRedirectRequest with version HMAC_SHA256_V1. */
-  public createMerchantSignature(secret: string): string {
+  public async createMerchantSignature(secret: string): Promise<string> {
     const order = this.assertSignable();
     const encoded = encodeMerchantParameters(toWireParameters(this.merchantParameters));
-    return createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(encoded, order);
+    return await createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(encoded, order);
   }
 
   /** @deprecated Use verifyNotification for received notifications. */
-  public createMerchantSignatureNotif(secret: string, params: string): string {
+  public async createMerchantSignatureNotif(secret: string, params: string): Promise<string> {
     const decoded = decodeMerchantParameters(params);
     if (!decoded.ok) throw decoded.error;
     const { Ds_Order } = decoded.value;
@@ -71,16 +71,20 @@ export class Redsys {
       throw new PaymentError("malformed-parameters", "Notification Ds_Order must be a string");
     }
     const order = parseOrderId(Ds_Order);
-    return createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(
+    return await createSigner("HMAC_SHA256_V1", parseMerchantKey(secret)).sign(
       params as MerchantParametersB64,
       order,
     );
   }
 
   /** @deprecated Use verifyNotification for received notifications. */
-  public isMerchantSignatureValid(received: string, secret: string, params: string): boolean {
+  public async isMerchantSignatureValid(
+    received: string,
+    secret: string,
+    params: string,
+  ): Promise<boolean> {
     try {
-      const expected = this.createMerchantSignatureNotif(secret, params);
+      const expected = await this.createMerchantSignatureNotif(secret, params);
       const normalizedReceived = normalizeBase64(received);
       const normalizedExpected = normalizeBase64(expected);
       return (

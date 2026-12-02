@@ -31,11 +31,21 @@ function isNotificationParameters(
   );
 }
 
-export function verifyNotification(
+export async function verifyNotification(
   envelope: NotificationEnvelope,
   merchantKey: MerchantKey,
-): NotificationResult {
-  const version = envelope.signatureVersion;
+): Promise<NotificationResult> {
+  const version = envelope?.signatureVersion;
+  if (
+    typeof version !== "string" ||
+    typeof envelope?.merchantParameters !== "string" ||
+    typeof envelope?.signature !== "string"
+  )
+    return {
+      ok: false,
+      reason: "malformed",
+      error: new PaymentError("malformed-parameters", "Notification envelope is malformed"),
+    };
   if (!isSignatureVersion(version)) {
     return { ok: false, reason: "unsupported-version", version };
   }
@@ -56,7 +66,7 @@ export function verifyNotification(
     const received = normalizeBase64(envelope.signature);
     if (received === null) return { ok: false, reason: "invalid-signature" };
     // The posted parameter text is authenticated verbatim, including its original base64 alphabet and padding.
-    const expected = createSigner(version, merchantKey).sign(
+    const expected = await createSigner(version, merchantKey).sign(
       envelope.merchantParameters as MerchantParametersB64,
       order,
     );

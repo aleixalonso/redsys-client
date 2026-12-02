@@ -1,25 +1,27 @@
-import { createCipheriv, createHmac } from "node:crypto";
+import { base64ToBytes, bytesToBase64, fromBase64 } from "../merchant/codec";
 import type { OrderId } from "../merchant/order";
+import { deriveV1Key } from "./des";
 import type { MerchantKey, MerchantParametersB64, SignatureB64, Signer } from "./types";
 
+/** Create a HMAC_SHA256_V1 Ds_Signature signer. Manual Anexo 2, pp.62–63. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/firmar-una-operacion/ */
 export function createSha256V1Signer(merchantKey: MerchantKey): Signer {
-  const key = Buffer.from(merchantKey, "base64");
-
+  const key = base64ToBytes(merchantKey);
   return {
     version: "HMAC_SHA256_V1",
-    sign(parameters: MerchantParametersB64, order: OrderId): SignatureB64 {
-      const orderBytes = Buffer.from(order, "utf8");
-      // V1 pads the order with zero bytes only to the next 8-byte boundary.
-      const padded = Buffer.concat([orderBytes, Buffer.alloc((8 - (orderBytes.length % 8)) % 8)]);
-      const cipher = createCipheriv("des-ede3-cbc", key, Buffer.alloc(8));
-      cipher.setAutoPadding(false);
-      const encryptedOrder = Buffer.concat([cipher.update(padded), cipher.final()]).toString(
-        "base64",
+    async sign(parameters: MerchantParametersB64, order: OrderId): Promise<SignatureB64> {
+      // V1 HMAC uses decoded ciphertext bytes, not its base64 text. Manual Anexo 2, pp.62–63.
+      const derived = deriveV1Key(key, new TextEncoder().encode(order));
+      const hmacKey = await crypto.subtle.importKey(
+        "raw",
+        new Uint8Array(derived),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
       );
-      const digest = createHmac("sha256", Buffer.from(encryptedOrder, "base64"))
-        .update(parameters, "utf8")
-        .digest("base64url");
-      return digest as SignatureB64;
+      const digest = new Uint8Array(
+        await crypto.subtle.sign("HMAC", hmacKey, new TextEncoder().encode(parameters)),
+      );
+      return fromBase64(bytesToBase64(digest)) as SignatureB64;
     },
   };
 }
