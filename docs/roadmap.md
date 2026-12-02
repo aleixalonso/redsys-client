@@ -14,7 +14,7 @@ Every item below lists its planned public signature so the owner can approve or 
 | REST | REST | shipped in 3.0.0 | `createRedsysClient(options): RedsysClient` |
 | inSite | inSite | shipped in 3.2.0 | `createInSiteRequest(input: PaymentInput, options: RedsysClientOptions): Promise<PaymentRequest>` |
 | inApp (Android/iOS) | inApp | later | `createInAppRequest(input: PaymentInput, options: RedsysClientOptions): Promise<PaymentRequest>` |
-| MOTO | MOTO | next | `processMotoPayment(input: PaymentInput): Promise<PaymentResult>` (`Ds_Merchant_DirectPayment: "moto"`) |
+| MOTO | MOTO | shipped in 3.2.0 | `processMotoPayment(input: PaymentInput): Promise<PaymentResult>` (`Ds_Merchant_DirectPayment: "moto"`) |
 | PayGold | PayGold | later | `createPayGoldLink(input: PayGoldInput): Promise<PayGoldResult>` (`Ds_Merchant_TransactionType: "15"`) |
 | Módulos de pago | Módulos de pago | out of scope | no library surface; merchants verify notifications with `parseRestNotification` |
 
