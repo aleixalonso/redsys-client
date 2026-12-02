@@ -22,5 +22,14 @@ export type {
   SignatureVersion,
   Signer,
 } from "./signature/types";
+export type {
+  FetchTransportOptions,
+  HttpRequest,
+  HttpResponse,
+  HttpTransport,
+} from "./transport/http";
+export { createFetchTransport } from "./transport/http";
 export type { RedirectRequest } from "./transport/redirect";
 export { createRedirectRequest, REDSYS_ENDPOINTS } from "./transport/redirect";
+export type { PaymentRequest, SignedMerchantRequest } from "./transport/rest";
+export { createPaymentRequest, REDSYS_REST_ENDPOINTS } from "./transport/rest";

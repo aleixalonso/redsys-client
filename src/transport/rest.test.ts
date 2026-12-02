@@ -1,0 +1,37 @@
+import { expect, test } from "vitest";
+import { decodeMerchantParameters } from "../merchant/codec";
+import { parseOrderId } from "../merchant/order";
+import { toAmountInCents } from "../merchant/parameters";
+import { parseMerchantKey } from "../signature/key";
+import { createSigner } from "../signature/signer";
+import { createPaymentRequest, REDSYS_REST_ENDPOINTS } from "./rest";
+
+test("REST request signs exact serialized Ds_MerchantParameters", async () => {
+  const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
+  const order = parseOrderId("1234567890");
+  const request = await createPaymentRequest(
+    {
+      Ds_Merchant_MerchantCode: "999008881",
+      Ds_Merchant_Terminal: "001",
+      Ds_Merchant_TransactionType: "0",
+      Ds_Merchant_Amount: toAmountInCents(100),
+      Ds_Merchant_Currency: "978",
+      Ds_Merchant_Order: order,
+      Ds_Merchant_MerchantURL: "https://example.test/notify",
+    },
+    { merchantKey, endpoint: REDSYS_REST_ENDPOINTS.test.process },
+  );
+  expect(request.url).toBe(REDSYS_REST_ENDPOINTS.test.process);
+  expect(request.method).toBe("POST");
+  expect(request.headers).toEqual({ "Content-Type": "application/json" });
+  expect(request.body.Ds_Signature).toBe(
+    await createSigner("HMAC_SHA512_V2", merchantKey).sign(
+      request.body.Ds_MerchantParameters,
+      order,
+    ),
+  );
+  expect(decodeMerchantParameters(request.body.Ds_MerchantParameters)).toMatchObject({
+    ok: true,
+    value: { Ds_Merchant_Amount: "100" },
+  });
+});
