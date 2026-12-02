@@ -81,6 +81,11 @@ export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_TransactionDate?: string;
   readonly Ds_Merchant_Identifier?: string;
   readonly Ds_Merchant_Group?: string;
+  /** "Y" requests a DCC offer during iniciaPeticion; the object echoes the selected offer during payment. The workbook types DS_MERCHANT_DCC as JSON for type 0, including the Y/N request form. Manual "Transacciones con DCC", pp.29–31; Parámetros xlsx, hoja DS_MERCHANT_DCC. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/operativa-dcc/ */
+  readonly Ds_Merchant_DCC?:
+    | "Y"
+    | "N"
+    | { readonly monedaDCC: CurrencyCode; readonly importeDCC: string };
   /** Use "true" to request an unauthenticated operation, "false" to disable direct payment, or "moto" to identify a MOTO payment. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/ */
   readonly Ds_Merchant_DirectPayment?: "true" | "false" | "moto";
   readonly Ds_Merchant_PayMethods?: "z" | "p" | "C";

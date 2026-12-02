@@ -181,6 +181,25 @@ The client refuses a MOTO call without card data and one that carries `emv3ds`, 
 
 The client uses the lowercase `"moto"` flag listed in the parameter table. Redsys uses the same flag with transaction type `"1"` for MOTO preauthorisation, which this client does not yet expose. [Redsys MOTO guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/) · [Redsys input and output parameters](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/)
 
+## Dynamic Currency Conversion (DCC)
+
+DCC lets a cardholder choose a payment in the card's currency instead of the merchant's currency. Ask the acquiring entity to enable DCC on the TPV before using it. First check the card with `dcc: true`, show the returned offer to the cardholder, then echo its currency and decimal amount unchanged in the payment or preauthorisation request. Repeat the same `Ds_Merchant_DCC` object in every payment request in the flow, including the authorisation carrying EMV3DS authentication data and the `ChallengeResponse` confirmation (manual "Transacciones DCC con autenticación", p.34).
+
+```ts
+const check = await client.checkCard({ order, amount, card, dcc: true });
+if (check.outcome === "ok" && check.dcc) {
+  // Show check.dcc.card and check.dcc.merchant, then obtain the cardholder's choice.
+  const result = await client.processPayment({
+    order,
+    amount,
+    card,
+    dcc: { currency: check.dcc.card.currency, amount: check.dcc.card.amount },
+  });
+}
+```
+
+If the SIS omits `Ds_DCC` or sends `{ dataDCC: "No se aplica DCC" }`, the check has no `dcc` offer. The SIS checks the selection against the offer and can return SIS0349 or SIS0350 for mismatched DCC data. The response exposes `Ds_Currency_DCC`, `Ds_Amount_DCC`, `Ds_CurrencyName_DCC`, `Ds_Markup_DCC`, `Ds_ExchangeRate_DCC`, `Ds_ExchangeRateBCE_DCC`, and `Ds_PercentageOverBCE_DCC` as sent, including percent encoding. In the offer, `markUp` may arrive as `"0.03"` or `0.03`; `cambioBCE` may contain a comma or a period. The client exposes both as strings without recalculation. For a refund, Redsys recalculates the exchange rate at refund time, so the returned amount may differ. [Redsys DCC guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/operativa-dcc/)
+
 ## Notifications
 
 Give `parseRestNotification` the raw JSON request body or a parsed object and the merchant key. It checks the signed envelope before returning `parameters` and `outcome`. Match the verified order, amount, and merchant code to your records, then update the payment idempotently: Redsys may retry a notification. Manual §3, pp.15–16. For legacy SOAP, see [SIS SOAP notifications](#sis-soap-notifications).

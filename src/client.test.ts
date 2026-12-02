@@ -220,6 +220,80 @@ test("card check calls iniciaPeticionREST and extracts 3DS fields", async () => 
   });
 });
 
+test("card check requests DCC and returns a signed offer", async () => {
+  const api = client(
+    fake(
+      {
+        Ds_Order: order,
+        Ds_EMV3DS: { protocolVersion: "2.2.0", threeDSServerTransID: "server-id" },
+        Ds_DCC: {
+          InfoMonedaTarjeta: { monedaDCC: "840", importeDCC: "23.37", markUp: 0.03 },
+          InfoMonedaComercio: { monedaCome: "978", importeCome: "20.00" },
+        },
+      },
+      200,
+      (request, parameters) => {
+        expect(request.url).toBe(REDSYS_REST_ENDPOINTS.test.initiate);
+        expect(parameters.Ds_Merchant_DCC).toBe("Y");
+      },
+    ),
+  );
+  expect(await api.checkCard({ ...input, dcc: true })).toMatchObject({
+    outcome: "ok",
+    dcc: {
+      card: { currency: "840", amount: "23.37", markUp: "0.03" },
+      merchant: { currency: "978", amount: "20.00" },
+    },
+  });
+});
+
+test("card check omits DCC unless requested and returns no unavailable offer", async () => {
+  for (const dcc of [undefined, { dataDCC: "No se aplica DCC" }]) {
+    const api = client(
+      fake(
+        {
+          Ds_Order: order,
+          Ds_EMV3DS: { protocolVersion: "2.2.0", threeDSServerTransID: "server-id" },
+          ...(dcc ? { Ds_DCC: dcc } : {}),
+        },
+        200,
+        (_request, parameters) => expect(parameters).not.toHaveProperty("Ds_Merchant_DCC"),
+      ),
+    );
+    expect(await api.checkCard(input)).not.toHaveProperty("dcc");
+  }
+});
+
+test("payment and preauthorisation echo the DCC selection and surface response fields", async () => {
+  const api = client(
+    fake(
+      {
+        ...responseParameters,
+        Ds_Currency_DCC: "840",
+        Ds_Amount_DCC: "23.37",
+        Ds_CurrencyName_DCC: "USD",
+        Ds_Markup_DCC: "3.0%25",
+        Ds_ExchangeRate_DCC: "1.123",
+        Ds_ExchangeRateBCE_DCC: "1,136092",
+        Ds_PercentageOverBCE_DCC: "3.0%25",
+      },
+      200,
+      (_request, parameters) => {
+        expect(parameters.Ds_Merchant_DCC).toEqual({ monedaDCC: "840", importeDCC: "23.37" });
+      },
+    ),
+  );
+  for (const result of [
+    await api.processPayment({ ...input, dcc: { currency: "840", amount: "23.37" } }),
+    await api.preauthorize({ ...input, dcc: { currency: "840", amount: "23.37" } }),
+  ]) {
+    expect(result).toMatchObject({
+      outcome: "authorised",
+      parameters: { Ds_Markup_DCC: "3.0%25", Ds_ExchangeRateBCE_DCC: "1,136092" },
+    });
+  }
+});
+
 test("SIS, HTTP and network failures return typed errors", async () => {
   const sis = client({
     send: async () => ({ status: 200, headers: {}, body: '{"errorCode":"SIS0042"}' }),

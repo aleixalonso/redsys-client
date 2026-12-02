@@ -6,6 +6,7 @@ import {
   TransportError,
 } from "./errors";
 import { decodeMerchantParameters, normalizeBase64 } from "./merchant/codec";
+import { type DccInfo, toDccInfo } from "./merchant/dcc";
 import { type OrderId, parseOrderId } from "./merchant/order";
 import type {
   AmountInCents,
@@ -22,6 +23,7 @@ import { createSigner, DEFAULT_SIGNATURE_VERSION, isSignatureVersion } from "./s
 import type { MerchantKey, MerchantParametersB64, SignatureVersion } from "./signature/types";
 import type { ThreeDSChallenge } from "./threeds/forms";
 
+export type { DccInfo } from "./merchant/dcc";
 export type { ThreeDSChallenge } from "./threeds/forms";
 
 import { createFetchTransport, type HttpResponse, type HttpTransport } from "./transport/http";
@@ -59,6 +61,12 @@ export interface CofData {
   readonly type?: CofType;
 }
 
+/** Echo the DCC card currency and decimal amount exactly as offered; SIS0349 and SIS0350 reject mismatches. Manual "Transacciones con DCC", pp.29–31; Parámetros xlsx, hoja DS_MERCHANT_DCC. DCC requires activation by the acquiring entity. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/operativa-dcc/ */
+export interface DccSelection {
+  readonly currency: CurrencyCode;
+  readonly amount: string;
+}
+
 /** English input mapped to a Ds_Merchant_* payment or preauthorisation request. Manual §3, pp.11–13; §6.5.3, pp.25–27. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/ */
 export interface PaymentInput {
   readonly order: OrderId;
@@ -76,6 +84,7 @@ export interface PaymentInput {
   readonly excepSca?: ScaExemption;
   readonly payMethods?: PayMethod;
   readonly cof?: CofData;
+  readonly dcc?: DccSelection;
 }
 
 /** English input for confirmation, refund or cancellation Ds_Merchant_* fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/devolver-o-anular-un-pago/ */
@@ -96,6 +105,7 @@ export interface CardCheckInput {
   readonly card: CardData;
   readonly transactionType?: TransactionType;
   readonly emv3ds?: Emv3ds;
+  readonly dcc?: boolean;
 }
 
 /** Decoded, signed Ds_* response parameters. Manual §3, pp.15–16. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
@@ -115,6 +125,13 @@ export interface PaymentResponseParameters {
   readonly Ds_CardNumber?: string;
   readonly Ds_MerchantData?: string;
   readonly Ds_EMV3DS?: Emv3ds;
+  readonly Ds_Currency_DCC?: string;
+  readonly Ds_Amount_DCC?: string;
+  readonly Ds_CurrencyName_DCC?: string;
+  readonly Ds_Markup_DCC?: string;
+  readonly Ds_ExchangeRate_DCC?: string;
+  readonly Ds_ExchangeRateBCE_DCC?: string;
+  readonly Ds_PercentageOverBCE_DCC?: string;
   readonly [field: string]: unknown;
 }
 
@@ -149,6 +166,7 @@ export type CardCheckResult =
       readonly threeDSServerTransID: string;
       readonly threeDSMethodURL?: string;
       readonly psd2: boolean;
+      readonly dcc?: DccInfo;
       readonly parameters: Record<string, unknown>;
     }
   | { readonly outcome: "error"; readonly error: PaymentError };
@@ -235,6 +253,9 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     Ds_Merchant_Cof_Ini: input.cof?.ini,
     Ds_Merchant_Cof_Txnid: input.cof?.txnid,
     Ds_Merchant_Cof_Type: input.cof?.type,
+    Ds_Merchant_DCC: input.dcc
+      ? { monedaDCC: input.dcc.currency, importeDCC: input.dcc.amount }
+      : undefined,
   });
   const transactionParameters = (
     input: TransactionInput,
@@ -387,6 +408,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
           Ds_Merchant_ExpiryDate: input.card.expiryDate,
           Ds_Merchant_CVV2: input.card.cvv2,
           Ds_Merchant_EMV3DS: input.emv3ds ?? { threeDSInfo: "CardData" },
+          Ds_Merchant_DCC: input.dcc ? "Y" : undefined,
         };
         const response = await send(parameters, initiateEndpoint);
         const value = response.value;
@@ -395,6 +417,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         const protocolVersion = field(emv, "protocolVersion");
         const threeDSServerTransID = field(emv, "threeDSServerTransID");
         const methodURL = emv.threeDSMethodURL;
+        const dcc = toDccInfo(value.Ds_DCC);
         return {
           outcome: "ok",
           version: response.version,
@@ -403,6 +426,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
           threeDSServerTransID,
           ...(typeof methodURL === "string" ? { threeDSMethodURL: methodURL } : {}),
           psd2: value.Ds_Card_PSD2 === "Y",
+          ...(dcc ? { dcc } : {}),
           parameters: value,
         };
       } catch (cause) {

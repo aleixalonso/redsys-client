@@ -3,6 +3,8 @@ export type {
   CardCheckResult,
   CardData,
   CofData,
+  DccInfo,
+  DccSelection,
   PayMethod,
   PaymentInput,
   PaymentResponseParameters,
