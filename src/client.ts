@@ -16,6 +16,7 @@ import type {
   ScaExemption,
   TransactionType,
 } from "./merchant/parameters";
+import { isAuthorisedResponse } from "./merchant/response";
 import { constantTimeEqual } from "./signature/compare";
 import { createSigner, DEFAULT_SIGNATURE_VERSION, isSignatureVersion } from "./signature/signer";
 import type { MerchantKey, MerchantParametersB64, SignatureVersion } from "./signature/types";
@@ -164,16 +165,6 @@ export interface RedsysClient {
   refund(input: TransactionInput): Promise<PaymentResult>;
   cancel(input: TransactionInput): Promise<PaymentResult>;
   checkCard(input: CardCheckInput): Promise<CardCheckResult>;
-}
-
-/** Test Ds_Response authorisation codes by transaction type. Payments/preauthorisations: 0000–0099; confirmations/refunds: 900; cancellations: 400 (manual §3, pp.15–16). https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/ */
-export function isAuthorisedResponse(
-  responseCode: string,
-  transactionType?: TransactionType,
-): boolean {
-  if (transactionType === "2" || transactionType === "3") return responseCode === "900";
-  if (transactionType === "9") return responseCode === "400";
-  return /^00\d\d$/.test(responseCode);
 }
 
 function record(value: unknown): value is Record<string, unknown> {

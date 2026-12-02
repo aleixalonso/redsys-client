@@ -34,6 +34,7 @@ test.each(["HMAC_SHA512_V2", "HMAC_SHA256_V1"] as SignatureVersion[])(
     expect(await verifyNotification(await envelope(version), key)).toEqual({
       ok: true,
       version,
+      outcome: "authorised",
       parameters,
     });
   },

@@ -12,7 +12,7 @@ export type {
   ThreeDSChallenge,
   TransactionInput,
 } from "./client";
-export { createRedsysClient, isAuthorisedResponse } from "./client";
+export { createRedsysClient } from "./client";
 export {
   InvalidResponseError,
   PaymentError,
@@ -35,6 +35,8 @@ export type {
   TransactionType,
 } from "./merchant/parameters";
 export { toAmountInCents } from "./merchant/parameters";
+export { isAuthorisedResponse } from "./merchant/response";
+export { parseRestNotification } from "./notification/rest";
 export type { NotificationParameters, NotificationResult } from "./notification/result";
 export type { NotificationEnvelope } from "./notification/verify";
 export { verifyNotification } from "./notification/verify";

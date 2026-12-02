@@ -8,9 +8,9 @@ export type AmountInCents = number & { readonly [centsBrand]: true };
 export type TransactionType = "0" | "1" | "2" | "3" | "7" | "8" | "9" | "15" | "17" | "34" | "37";
 /** Three-digit ISO-4217 code sent as Ds_Merchant_Currency (manual §4; Parámetros xlsx, hoja Monedas). https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type CurrencyCode = string;
-/** SIS-defined SCA exemption code. */
+/** Ds_Merchant_Excep_SCA codes LWV, TRA, MIT, COR, and ATD (manual §9, pp.35–36). https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
 export type ScaExemption = "LWV" | "TRA" | "MIT" | "COR" | "ATD";
-/** SIS-defined credential-on-file type code. */
+/** Credential-on-file type carried in Ds_Merchant_Cof_Type. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/ */
 export type CofType = string;
 
 /** PAN, expiry date, and CVV2 sent as Ds_Merchant_Pan, Ds_Merchant_ExpiryDate, and Ds_Merchant_CVV2. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */

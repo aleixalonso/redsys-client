@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { createRedsysClient, isAuthorisedResponse } from "./client";
+import { createRedsysClient } from "./client";
 import {
   base64ToBytes,
   decodeMerchantParameters,
@@ -7,6 +7,7 @@ import {
 } from "./merchant/codec";
 import { parseOrderId } from "./merchant/order";
 import { toAmountInCents } from "./merchant/parameters";
+import { isAuthorisedResponse } from "./merchant/response";
 import { parseMerchantKey } from "./signature/key";
 import { createSigner } from "./signature/signer";
 import type { HttpRequest, HttpTransport } from "./transport/http";

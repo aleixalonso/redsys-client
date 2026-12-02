@@ -7,6 +7,7 @@ export type NotificationResult =
   | {
       readonly ok: true;
       readonly version: SignatureVersion;
+      readonly outcome: "authorised" | "denied";
       readonly parameters: NotificationParameters;
     }
   | { readonly ok: false; readonly reason: "invalid-signature" }
