@@ -10,8 +10,8 @@ export type TransactionType = "0" | "1" | "2" | "3" | "7" | "8" | "9" | "15" | "
 export type CurrencyCode = string;
 /** Ds_Merchant_Excep_SCA codes LWV, TRA, MIT, COR, and ATD (manual §9, pp.35–36). https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
 export type ScaExemption = "LWV" | "TRA" | "MIT" | "COR" | "ATD";
-/** Credential-on-file type carried in Ds_Merchant_Cof_Type. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/ */
-export type CofType = string;
+/** Closed COF type set I/R/H/E/D/M/N/C (installments, recurring, reauthorization, resubmission, delayed, incremental, no show, other); this tightens the former string type. Workbook Parámetros de Entrada row 6 and COF guide RS.TE.CEL.MAN.0022 v1.1. The guide says COF_INI can be omitted for Identifier="REQUIRED" and SIS manages it on successive operations without rejecting a supplied value; the workbook calls it mandatory for Visa/MC, so this client explicitly sends "S" for tokenize and "N" for chargeMit. The live table is a later edition and adds type 15 for COF_INI/COF_TYPE beyond workbook v2.1's 0,1,7. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export type CofType = "I" | "R" | "H" | "E" | "D" | "M" | "N" | "C";
 
 /** PAN, expiry date, and CVV2 sent as Ds_Merchant_Pan, Ds_Merchant_ExpiryDate, and Ds_Merchant_CVV2. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export interface CardData {

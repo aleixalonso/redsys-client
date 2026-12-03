@@ -537,6 +537,66 @@ test("chargeToken rejects malformed references without sending or echoing them",
   expect(send).not.toHaveBeenCalled();
 });
 
+test("MIT sends exemption, direct payment, COF and reference fields", async () => {
+  const token = parseCardToken("0123456789ABCDEF0123456789ABCDEF01234567");
+  const api = client(
+    fake(responseParameters, 200, (_request, parameters) => {
+      expect(parameters).toMatchObject({
+        Ds_Merchant_TransactionType: "0",
+        Ds_Merchant_Excep_SCA: "MIT",
+        Ds_Merchant_DirectPayment: "true",
+        Ds_Merchant_Cof_Ini: "N",
+        Ds_Merchant_Cof_Txnid: "tid",
+        Ds_Merchant_Cof_Type: "R",
+        Ds_Merchant_Group: "group",
+        Ds_Merchant_Identifier: token,
+      });
+      expect(parameters).not.toHaveProperty("Ds_Merchant_EMV3DS");
+      expect(parameters).not.toHaveProperty("Ds_Merchant_Pan");
+    }),
+  );
+  expect(
+    await api.chargeMit({
+      order,
+      amount: input.amount,
+      token,
+      cof: { txnid: "tid", type: "R", group: "group" },
+    }),
+  ).toMatchObject({ outcome: "authorised" });
+});
+
+test("MIT accepts a COF TID without a reference and rejects missing or malformed credentials", async () => {
+  const api = client(
+    fake(responseParameters, 200, (_request, parameters) => {
+      expect(parameters.Ds_Merchant_Cof_Txnid).toBe("tid");
+      expect(parameters).not.toHaveProperty("Ds_Merchant_Identifier");
+    }),
+  );
+  expect(await api.chargeMit({ order, amount: input.amount, cof: { txnid: "tid" } })).toMatchObject(
+    { outcome: "authorised" },
+  );
+  const send = vi.fn(fake().send);
+  const invalid = client({ send });
+  expect(await invalid.chargeMit({ order, amount: input.amount })).toMatchObject({
+    outcome: "error",
+    error: {
+      code: "malformed-parameters",
+      message: "MIT requires a card reference or a COF transaction id",
+    },
+  });
+  expect(
+    await invalid.chargeMit({
+      order,
+      amount: input.amount,
+      token: "bad-reference" as ReturnType<typeof parseCardToken>,
+    }),
+  ).toMatchObject({
+    outcome: "error",
+    error: { code: "malformed-parameters", message: "Invalid card reference" },
+  });
+  expect(send).not.toHaveBeenCalled();
+});
+
 test("SIS, HTTP and network failures return typed errors", async () => {
   const sis = client({
     send: async () => ({ status: 200, headers: {}, body: '{"errorCode":"SIS0042"}' }),

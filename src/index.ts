@@ -7,6 +7,7 @@ export type {
   CofData,
   DccInfo,
   DccSelection,
+  MitPaymentInput,
   PayMethod,
   PaymentInput,
   PaymentResponseParameters,

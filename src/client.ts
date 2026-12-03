@@ -141,6 +141,24 @@ export interface TokenPaymentInput {
   readonly emv3ds?: Emv3ds;
 }
 
+/** Cardholder-absent merchant-initiated payment. Supply a Redsys card reference or the initial CIT TID; SCA exemptions including MIT require acquiring-entity activation. One-click cardholder-present payments still require SCA and are not MIT (REST manual §9.2, p.38). The COF guide RS.TE.CEL.MAN.0022 v1.1 says COF_INI is unnecessary when requesting a reference and SIS manages it on successive operations, but does not reject it. The workbook row calls it mandatory for Visa/MC, so tokenize sends "S" and chargeMit sends "N" explicitly. The later live parameter table also adds type 15 to COF_INI/COF_TYPE beyond workbook v2.1's 0,1,7. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/ */
+export interface MitPaymentInput {
+  readonly order: OrderId;
+  readonly amount: AmountInCents;
+  readonly currency?: CurrencyCode;
+  readonly token?: CardToken;
+  readonly cof?: {
+    readonly txnid?: string;
+    readonly type?: CofType;
+    readonly group?: string;
+  };
+  readonly description?: string;
+  readonly merchantData?: string;
+  readonly merchantUrl?: string;
+  readonly titular?: string;
+  readonly consumerLanguage?: string;
+}
+
 /** Outcome of a verified initial CIT tokenisation payment. Card-data return requires acquiring-entity configuration; never log the card reference. Manual "Petición de Tokenización (Pago por Referencia-Pago 1-Clic)", pp.49–50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
 export type TokenizationResult =
   | {
@@ -313,6 +331,8 @@ export interface RedsysClient {
   tokenize(input: TokenizationInput): Promise<TokenizationResult>;
   /** Charge a validated card reference; grouped merchants require acquiring-entity setup. Manual "Petición de pago con Tokenización", p.50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
   chargeToken(input: TokenPaymentInput): Promise<PaymentResult>;
+  /** Send a cardholder-absent MIT with direct payment and COF_INI="N"; acquiring-entity activation is required. REST manual §9.2, p.38. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
+  chargeMit(input: MitPaymentInput): Promise<PaymentResult>;
   /**
    * Authorise an unauthenticated mail order or telephone order payment. Redsys returns
    * Ds_SecurePayment as "0". The merchant transcribes the card data within its PCI DSS scope.
@@ -658,6 +678,37 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
           "0",
         ),
         Ds_Merchant_Identifier: token,
+        Ds_Merchant_Cof_Txnid: input.cof?.txnid,
+        Ds_Merchant_Cof_Type: input.cof?.type,
+        Ds_Merchant_Group: input.cof?.group,
+      });
+    },
+    async chargeMit(input) {
+      let token: CardToken | undefined;
+      if (input.token !== undefined) {
+        try {
+          token = parseCardToken(input.token);
+        } catch {
+          return {
+            outcome: "error",
+            error: new PaymentError("malformed-parameters", "Invalid card reference"),
+          };
+        }
+      }
+      if (!token && !input.cof?.txnid)
+        return {
+          outcome: "error",
+          error: new PaymentError(
+            "malformed-parameters",
+            "MIT requires a card reference or a COF transaction id",
+          ),
+        };
+      return payment({
+        ...paymentParameters(input, "0"),
+        Ds_Merchant_Identifier: token,
+        Ds_Merchant_Excep_SCA: "MIT",
+        Ds_Merchant_DirectPayment: "true",
+        Ds_Merchant_Cof_Ini: "N",
         Ds_Merchant_Cof_Txnid: input.cof?.txnid,
         Ds_Merchant_Cof_Type: input.cof?.type,
         Ds_Merchant_Group: input.cof?.group,
