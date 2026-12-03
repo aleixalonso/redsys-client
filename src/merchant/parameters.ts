@@ -127,6 +127,8 @@ export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_Cof_Txnid?: string;
   readonly Ds_Merchant_Cof_Type?: CofType;
   readonly Ds_Merchant_EMV3DS?: Emv3dsData;
+  /** Initial Autenticación de Viajes Online request, type "7", value "S"; absent on follow-up type "0" 3RI-OTA charges. Live parameter table, "Petición inicial de OTA (Marzo 2020)"; absent from workbook. REST manual §9.3, p.39 temporarily withdraws the chapter pending brand specifications. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+  readonly Ds_Merchant_OTA?: "S";
 }
 
 // Preserves the 1.x request fields without brands for the deprecated façade. Remove it with the façade.

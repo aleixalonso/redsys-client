@@ -203,6 +203,8 @@ export interface PaymentInput {
   readonly payMethods?: PayMethod;
   readonly cof?: CofData;
   readonly dcc?: DccSelection;
+  /** Initial online travel agency authentication only: type "7" and Ds_Merchant_OTA="S". Follow-up charges use type "0" with 3RI-OTA and prior authentication from the initial response. REST manual §9.3, p.39 withdraws the chapter pending brand specifications; confirm acquiring-entity enablement. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+  readonly ota?: boolean;
   /** Applies to payments and preauthorisations. `xpay`/`google` in Ds_Merchant_PayMethods only forces the hosted redirection screen and is not part of PayMethod. Apple Pay guide p.6; Google Pay guide p.7. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/ */
   readonly xpay?: XPayData;
 }
@@ -309,10 +311,10 @@ export type CardCheckResult =
 
 /** REST operations mapped to Ds_Merchant_TransactionType 0, 1, 2, 3, 9 and iniciaPeticion. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export interface RedsysClient {
-  /** Signs the supplied payment fields without validating the wallet payload. */
+  /** Signs payment fields, optionally for type "7" initial OTA authentication; defaults to type "0". REST manual §9.3, p.39. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
   createPaymentRequest(
     input: PaymentInput,
-    options?: { endpoint?: string },
+    options?: { endpoint?: string; transactionType?: TransactionType },
   ): Promise<PaymentRequest>;
   processPayment(input: PaymentInput): Promise<PaymentResult>;
   /**
@@ -435,6 +437,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     Ds_Merchant_DCC: input.dcc
       ? { monedaDCC: input.dcc.currency, importeDCC: input.dcc.amount }
       : undefined,
+    Ds_Merchant_OTA: input.ota ? "S" : undefined,
   });
   const transactionParameters = (
     input: TransactionInput,
@@ -570,7 +573,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
   };
   return {
     createPaymentRequest: (input, override) =>
-      createPaymentRequest(paymentParameters(input, "0"), {
+      createPaymentRequest(paymentParameters(input, override?.transactionType ?? "0"), {
         merchantKey: options.merchantKey,
         version,
         endpoint: override?.endpoint ?? processEndpoint,

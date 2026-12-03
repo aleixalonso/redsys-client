@@ -669,6 +669,22 @@ test("3RI carries typed prior authentication and ordinary authentication remains
   expect(seen).toEqual(["3RI-OTA", "3RI-Recurring", "CardData", "AuthenticationData"]);
 });
 
+test("OTA initial authentication signs type 7 and the OTA flag", async () => {
+  const api = client(fake());
+  const request = await api.createPaymentRequest(
+    { order, amount: input.amount, ota: true },
+    { transactionType: "7" },
+  );
+  const decoded = decodeMerchantParameters(request.body.Ds_MerchantParameters);
+  if (!decoded.ok) throw decoded.error;
+  expect(decoded.value).toMatchObject({ Ds_Merchant_TransactionType: "7", Ds_Merchant_OTA: "S" });
+  const normal = await api.createPaymentRequest({ order, amount: input.amount });
+  const normalDecoded = decodeMerchantParameters(normal.body.Ds_MerchantParameters);
+  if (!normalDecoded.ok) throw normalDecoded.error;
+  expect(normalDecoded.value.Ds_Merchant_TransactionType).toBe("0");
+  expect(normalDecoded.value).not.toHaveProperty("Ds_Merchant_OTA");
+});
+
 test("SIS, HTTP and network failures return typed errors", async () => {
   const sis = client({
     send: async () => ({ status: 200, headers: {}, body: '{"errorCode":"SIS0042"}' }),
