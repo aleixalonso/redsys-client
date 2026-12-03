@@ -18,6 +18,8 @@ export const REDSYS_ENDPOINTS = {
 export interface RedirectOptions {
   readonly merchantKey: MerchantKey;
   readonly version?: SignatureVersion;
+  /** `endpoint` wins when both are given; `environment` defaults to `"production"`, so existing callers keep the production SAI. Manual §3, p.9 (URL per environment); Entorno de pruebas, p.19. https://pagosonline.redsys.es/download/1735 */
+  readonly environment?: "test" | "production";
   readonly endpoint?: string;
 }
 
@@ -44,7 +46,7 @@ export async function createRedirectRequest(
     params.Ds_Merchant_Order,
   );
   return {
-    url: options.endpoint ?? REDSYS_ENDPOINTS.production,
+    url: options.endpoint ?? REDSYS_ENDPOINTS[options.environment ?? "production"],
     method: "POST",
     fields: {
       Ds_SignatureVersion: version,

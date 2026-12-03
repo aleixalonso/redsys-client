@@ -447,6 +447,16 @@ Return the response string from the SOAP method: KO or a missing/invalid answer 
 
 ## Endpoints and test data
 
+### Redirect endpoint selection
+
+`createRedirectRequest` takes `environment: "test" | "production"` (default `"production"`). An explicit `endpoint` wins over `environment`.
+
+```ts
+const request = await createRedirectRequest(parameters, { merchantKey, environment: "test" });
+```
+
+InSite requests take the same `environment` option through `RedsysClientOptions`. The [redirection manual §3, p.9](https://pagosonline.redsys.es/download/1735) lists the URLs by environment, including the sandbox URL on p.19.
+
 | Integration        | Test                                                        | Production                                          |
 | ------------------ | ----------------------------------------------------------- | --------------------------------------------------- |
 | Redirection        | `https://sis-t.redsys.es:25443/sis/realizarPago`            | `https://sis.redsys.es/sis/realizarPago`            |

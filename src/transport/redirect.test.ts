@@ -37,6 +37,38 @@ test("redirect defaults to V2 and signs the exact encoded payload", async () => 
   }
 });
 
+test.each([
+  { environment: "test" as const, expected: REDSYS_ENDPOINTS.test },
+  { environment: "production" as const, expected: REDSYS_ENDPOINTS.production },
+])(
+  "redirect selects the $environment endpoint and signs the encoded payload",
+  async ({ environment, expected }) => {
+    const request = await createRedirectRequest(params, { merchantKey, environment });
+    expect(request.url).toBe(expected);
+    expect(request.fields.Ds_Signature).toBe(
+      await createSigner(request.fields.Ds_SignatureVersion, merchantKey).sign(
+        request.fields.Ds_MerchantParameters,
+        params.Ds_Merchant_Order,
+      ),
+    );
+  },
+);
+
+test("redirect endpoint wins over the test environment", async () => {
+  const request = await createRedirectRequest(params, {
+    merchantKey,
+    environment: "test",
+    endpoint: "https://example.test/pay",
+  });
+  expect(request.url).toBe("https://example.test/pay");
+  expect(request.fields.Ds_Signature).toBe(
+    await createSigner(request.fields.Ds_SignatureVersion, merchantKey).sign(
+      request.fields.Ds_MerchantParameters,
+      params.Ds_Merchant_Order,
+    ),
+  );
+});
+
 test("redirect supports V1 and endpoint override", async () => {
   const request = await createRedirectRequest(params, {
     merchantKey,
