@@ -14,7 +14,7 @@ Every item below lists its public or planned signature. Status describes library
 | REST | REST | shipped in 3.0.0 | `createRedsysClient(options): RedsysClient` |
 | inSite | inSite | shipped in 3.2.0 | `createInSiteRequest(input: PaymentInput, options: RedsysClientOptions): Promise<PaymentRequest>` |
 | inApp (Android/iOS) | inApp | later | `createInAppRequest(input: PaymentInput, options: RedsysClientOptions): Promise<PaymentRequest>` |
-| MOTO | MOTO | shipped in 3.6.0 | `processMotoPayment(input: PaymentInput): Promise<PaymentResult>` and `preauthorizeMoto(input: PaymentInput): Promise<PaymentResult>` (`Ds_Merchant_DirectPayment: "moto"`) |
+| MOTO | MOTO | shipped in 3.2.0 (payment) and 3.6.0 (preauthorisation) | `processMotoPayment(input: PaymentInput): Promise<PaymentResult>` and `preauthorizeMoto(input: PaymentInput): Promise<PaymentResult>` (`Ds_Merchant_DirectPayment: "moto"`) |
 | PayGold | PayGold | later | `createPayGoldLink(input: PayGoldInput): Promise<PayGoldResult>` (`Ds_Merchant_TransactionType: "15"`) |
 | Módulos de pago | Módulos de pago | out of scope | no library surface; merchants verify notifications with `parseRestNotification` |
 

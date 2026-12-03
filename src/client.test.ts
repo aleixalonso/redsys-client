@@ -791,9 +791,15 @@ test("authorised response code truth table", () => {
   expect(isAuthorisedResponse("0100", "0")).toBe(false);
   expect(isAuthorisedResponse("900", "3")).toBe(true);
   expect(isAuthorisedResponse("900", "2")).toBe(true);
+  expect(isAuthorisedResponse("0900", "2")).toBe(true);
+  expect(isAuthorisedResponse("0900", "3")).toBe(true);
+  expect(isAuthorisedResponse("0000", "3")).toBe(false);
   expect(isAuthorisedResponse("400", "9")).toBe(true);
+  expect(isAuthorisedResponse("0400", "9")).toBe(true);
+  expect(isAuthorisedResponse("900", "9")).toBe(false);
   expect(isAuthorisedResponse("0000", "9")).toBe(false);
   expect(isAuthorisedResponse("900", "48")).toBe(true);
+  expect(isAuthorisedResponse("0900", "48")).toBe(true);
   expect(isAuthorisedResponse("0400", "46")).toBe(true);
   expect(isAuthorisedResponse("400", "46")).toBe(true);
   expect(isAuthorisedResponse("0000", "44")).toBe(true);

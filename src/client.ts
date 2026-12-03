@@ -229,7 +229,12 @@ export interface PartialConfirmationInput extends TransactionInput {
   readonly authorisedAmount: AmountInCents;
 }
 
-/** Delete a Redsys card reference with a fresh order id; Redsys rejects a repeated order id. Type 44 is in the live table but absent from REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
+/**
+ * Delete a Redsys card reference with a fresh order id. Redsys rejects a repeated order id.
+ * The card reference is secret. Never log the reference or the response.
+ * The live table includes type 44, which REST manual v4.0.1 §10, p.49 omits.
+ * https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/
+ */
 export interface ReferenceDeactivationInput {
   readonly order: OrderId;
   readonly token: CardToken;
