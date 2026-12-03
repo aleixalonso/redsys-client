@@ -7,6 +7,7 @@ export type {
   CofData,
   DccInfo,
   DccSelection,
+  MitPaymentInput,
   PayMethod,
   PaymentInput,
   PaymentResponseParameters,
@@ -40,6 +41,9 @@ export type {
   LegacyMerchantParameters,
   MerchantParameters,
   ScaExemption,
+  ThreeDSRequestorAuthenticationInd,
+  ThreeDSRequestorAuthenticationInfo,
+  ThreeDSRequestorPriorAuthenticationInfo,
   TransactionType,
 } from "./merchant/parameters";
 export { toAmountInCents } from "./merchant/parameters";

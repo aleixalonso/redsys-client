@@ -524,6 +524,28 @@ test("chargeToken sends reference without card fields and uses payment classific
   ).toMatchObject({ outcome: "denied", responseCode: "0190" });
 });
 
+test("chargeToken rejects 3RI with EMV 3DS 2.1.0 and sends ordinary token payments", async () => {
+  const send = vi.fn(fake().send);
+  const api = client({ send });
+  const payment = {
+    order,
+    amount: input.amount,
+    token: parseCardToken("0123456789ABCDEF0123456789ABCDEF01234567"),
+  };
+  expect(
+    await api.chargeToken({
+      ...payment,
+      emv3ds: { threeDSInfo: "3RI-Recurring", protocolVersion: "2.1.0" },
+    }),
+  ).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
+  expect(send).not.toHaveBeenCalled();
+
+  expect(
+    await api.chargeToken({ ...payment, emv3ds: { threeDSInfo: "AuthenticationData" } }),
+  ).toMatchObject({ outcome: "authorised" });
+  expect(send).toHaveBeenCalledOnce();
+});
+
 test("chargeToken rejects malformed references without sending or echoing them", async () => {
   const send = vi.fn(fake().send);
   const value = "bad-reference";
@@ -535,6 +557,170 @@ test("chargeToken rejects malformed references without sending or echoing them",
   expect(result).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
   if (result.outcome === "error") expect(result.error.message).not.toContain(value);
   expect(send).not.toHaveBeenCalled();
+});
+
+test("MIT sends exemption, direct payment, COF and reference fields", async () => {
+  const token = parseCardToken("0123456789ABCDEF0123456789ABCDEF01234567");
+  const api = client(
+    fake(responseParameters, 200, (_request, parameters) => {
+      expect(parameters).toMatchObject({
+        Ds_Merchant_TransactionType: "0",
+        Ds_Merchant_Excep_SCA: "MIT",
+        Ds_Merchant_DirectPayment: "true",
+        Ds_Merchant_Cof_Ini: "N",
+        Ds_Merchant_Cof_Txnid: "tid",
+        Ds_Merchant_Cof_Type: "R",
+        Ds_Merchant_Group: "group",
+        Ds_Merchant_Identifier: token,
+      });
+      expect(parameters).not.toHaveProperty("Ds_Merchant_EMV3DS");
+      expect(parameters).not.toHaveProperty("Ds_Merchant_Pan");
+    }),
+  );
+  expect(
+    await api.chargeMit({
+      order,
+      amount: input.amount,
+      token,
+      cof: { txnid: "tid", type: "R", group: "group" },
+    }),
+  ).toMatchObject({ outcome: "authorised" });
+});
+
+test("MIT accepts a COF TID without a reference and rejects missing or malformed credentials", async () => {
+  const api = client(
+    fake(responseParameters, 200, (_request, parameters) => {
+      expect(parameters.Ds_Merchant_Cof_Txnid).toBe("tid");
+      expect(parameters).not.toHaveProperty("Ds_Merchant_Identifier");
+    }),
+  );
+  expect(await api.chargeMit({ order, amount: input.amount, cof: { txnid: "tid" } })).toMatchObject(
+    { outcome: "authorised" },
+  );
+  const send = vi.fn(fake().send);
+  const invalid = client({ send });
+  expect(await invalid.chargeMit({ order, amount: input.amount })).toMatchObject({
+    outcome: "error",
+    error: {
+      code: "malformed-parameters",
+      message: "MIT requires a card reference or a COF transaction id",
+    },
+  });
+  expect(
+    await invalid.chargeMit({
+      order,
+      amount: input.amount,
+      token: "bad-reference" as ReturnType<typeof parseCardToken>,
+    }),
+  ).toMatchObject({
+    outcome: "error",
+    error: { code: "malformed-parameters", message: "Invalid card reference" },
+  });
+  expect(send).not.toHaveBeenCalled();
+});
+
+test.each(["3RI-Recurring", "3RI-OTA"] as const)(
+  "%s requires EMV 3DS 2.2.0 and prior authentication",
+  async (threeDSInfo) => {
+    const send = vi.fn(fake().send);
+    const api = client({ send });
+    for (const emv3ds of [
+      {
+        threeDSInfo,
+        protocolVersion: "2.1.0",
+        threeDSRequestorPriorAuthenticationInfo: { threeDSReqPriorRef: "acs-id" },
+      },
+      { threeDSInfo, protocolVersion: "2.2.0" },
+      { threeDSInfo, protocolVersion: "2.2.0", threeDSRequestorPriorAuthenticationInfo: {} },
+    ]) {
+      expect(await api.processPayment({ order, amount: input.amount, emv3ds })).toMatchObject({
+        outcome: "error",
+        error: { code: "malformed-parameters" },
+      });
+    }
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
+test("3RI carries typed prior authentication and ordinary authentication remains valid", async () => {
+  const seen: string[] = [];
+  const api = client(
+    fake(responseParameters, 200, (_request, parameters) => {
+      const emv3ds = parameters.Ds_Merchant_EMV3DS as Record<string, unknown>;
+      seen.push(String(emv3ds.threeDSInfo));
+      if (emv3ds.threeDSInfo === "3RI-OTA")
+        expect(emv3ds).toMatchObject({
+          protocolVersion: "2.2.0",
+          threeDSRequestorPriorAuthenticationInfo: { threeDSReqPriorRef: "acs-id" },
+        });
+    }),
+  );
+  expect(
+    await api.processPayment({
+      order,
+      amount: input.amount,
+      emv3ds: {
+        threeDSInfo: "3RI-OTA",
+        protocolVersion: "2.2.0",
+        threeDSRequestorAuthenticationInd: "02",
+        threeDSRequestorPriorAuthenticationInfo: { threeDSReqPriorRef: "acs-id" },
+      },
+    }),
+  ).toMatchObject({ outcome: "authorised" });
+  expect(
+    await api.processPayment({
+      order,
+      amount: input.amount,
+      emv3ds: {
+        threeDSInfo: "3RI-Recurring",
+        protocolVersion: "2.2.0",
+        threeDSRequestorPriorAuthenticationInfo: { threeDSReqPriorAuthMethod: "02" },
+      },
+    }),
+  ).toMatchObject({ outcome: "authorised" });
+  expect(
+    await api.processPayment({ order, amount: input.amount, emv3ds: { threeDSInfo: "CardData" } }),
+  ).toMatchObject({ outcome: "authorised" });
+  expect(
+    await api.processPayment({
+      order,
+      amount: input.amount,
+      emv3ds: { threeDSInfo: "AuthenticationData" },
+    }),
+  ).toMatchObject({ outcome: "authorised" });
+  expect(seen).toEqual(["3RI-OTA", "3RI-Recurring", "CardData", "AuthenticationData"]);
+});
+
+test("payment and preauthorisation reject the OTA initial authentication flag before transport", async () => {
+  const send = vi.fn(fake().send);
+  const api = client({ send });
+  for (const submit of [api.processPayment, api.preauthorize]) {
+    expect(await submit({ ...input, ota: true })).toMatchObject({
+      outcome: "error",
+      error: {
+        code: "malformed-parameters",
+        message:
+          "OTA applies only to the initial type 7 authentication signed with createPaymentRequest",
+      },
+    });
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("OTA initial authentication signs type 7 and the OTA flag", async () => {
+  const api = client(fake());
+  const request = await api.createPaymentRequest(
+    { order, amount: input.amount, ota: true },
+    { transactionType: "7" },
+  );
+  const decoded = decodeMerchantParameters(request.body.Ds_MerchantParameters);
+  if (!decoded.ok) throw decoded.error;
+  expect(decoded.value).toMatchObject({ Ds_Merchant_TransactionType: "7", Ds_Merchant_OTA: "S" });
+  const normal = await api.createPaymentRequest({ order, amount: input.amount });
+  const normalDecoded = decodeMerchantParameters(normal.body.Ds_MerchantParameters);
+  if (!normalDecoded.ok) throw normalDecoded.error;
+  expect(normalDecoded.value.Ds_Merchant_TransactionType).toBe("0");
+  expect(normalDecoded.value).not.toHaveProperty("Ds_Merchant_OTA");
 });
 
 test("SIS, HTTP and network failures return typed errors", async () => {

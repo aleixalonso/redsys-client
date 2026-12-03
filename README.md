@@ -9,6 +9,8 @@
 
 Build, sign, and verify Redsys messages for redirection and REST integrations, and parse REST notifications. `HMAC_SHA512_V2` is the default; choose `HMAC_SHA256_V1` explicitly when needed. The package has no runtime dependencies and uses WebCrypto and `fetch` on browsers, edge runtimes, and Node 22+.
 
+See [current flow coverage](docs/status.md) for supported operations and merchant enablement.
+
 ## Install
 
 ```sh
@@ -257,7 +259,52 @@ if (first.outcome === "tokenized") {
 }
 ```
 
-`cofType` carries a Redsys COF type such as `"R"` for recurring or `"I"` for instalments; the client forwards the supplied value. Redsys-managed tokenisation needs no activation. Receiving `Ds_Card_Number` or `Ds_Card_Last4` requires the acquiring entity to configure card-data return. To share references between merchants, ask the entity to create a merchant grouping and pass its identifier as `cof.group` on `chargeToken`. Redsys documents deactivation with `Ds_Merchant_TransactionType: "44"`; this client does not expose that operation. [Redsys tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/) · [CIT tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/)
+`cofType` accepts eight Redsys codes: `"I"` for instalments, `"R"` for recurring, `"H"` for reauthorization, `"E"` for resubmission, `"D"` for delayed, `"M"` for incremental, `"N"` for no show, and `"C"` for other. Redsys-managed tokenisation needs no activation. Receiving `Ds_Card_Number` or `Ds_Card_Last4` requires the acquiring entity to configure card-data return. To share references between merchants, ask the entity to create a merchant grouping and pass its identifier as `cof.group` on `chargeToken`. Redsys documents deactivation with `Ds_Merchant_TransactionType: "44"`; this client does not expose that operation. [Redsys tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/) · [CIT tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/)
+
+## MIT payments
+
+Merchant initiated transactions are cardholder absent. Use the card reference or COF transaction id (TID) from the initial CIT; `chargeMit` sends the MIT exemption, direct payment flag, and successive COF marker. One-click payments where the cardholder is present are CIT, not MIT, and still need SCA.
+
+```ts
+const result = await client.chargeMit({
+  order: nextOrder,
+  amount: nextAmount,
+  token: first.token,
+  cof: { txnid: first.transactionId, type: "R" },
+});
+```
+
+MIT and other SCA exemptions require activation by the acquiring entity. REST manual §9.2, p.38. [Redsys tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/) · [Redsys SCA and PSD2](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/)
+
+## 3RI and OTA
+
+Three-requestor-initiated (3RI) follow-up charges need EMV 3DS 2.2.0 and `threeDSRequestorPriorAuthenticationInfo` from the initial operation. OTA means _Autenticación de Viajes Online_: a travel agency authenticates the full amount once, then charges each merchant's part through 3RI. Telephone orders use the separate MOTO flow.
+
+```ts
+const initial = await client.createPaymentRequest(
+  {
+    order,
+    amount,
+    card,
+    emv3ds: { threeDSInfo: "CardData" },
+    ota: true,
+  },
+  { transactionType: "7" },
+);
+// Send initial.body and verify the signed response. Retain
+// Ds_EMV3DS.threeDSRequestorPriorAuthenticationInfo from it.
+const followUp = await client.processPayment({
+  order: nextOrder,
+  amount: nextAmount,
+  emv3ds: {
+    threeDSInfo: "3RI-OTA",
+    protocolVersion: "2.2.0",
+    threeDSRequestorPriorAuthenticationInfo: priorAuthentication,
+  },
+});
+```
+
+Confirm 3RI and OTA enablement with the acquiring entity. The REST manual §9.3, p.39 temporarily withdraws its chapter pending card brand specifications, while the parameter table retains the OTA flag and 3RI fields. [Redsys input parameters](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/) · [Redsys REST integration](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/)
 
 ## Notifications
 

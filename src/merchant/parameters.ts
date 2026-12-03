@@ -10,8 +10,8 @@ export type TransactionType = "0" | "1" | "2" | "3" | "7" | "8" | "9" | "15" | "
 export type CurrencyCode = string;
 /** Ds_Merchant_Excep_SCA codes LWV, TRA, MIT, COR, and ATD (manual §9, pp.35–36). https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
 export type ScaExemption = "LWV" | "TRA" | "MIT" | "COR" | "ATD";
-/** Credential-on-file type carried in Ds_Merchant_Cof_Type. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/ */
-export type CofType = string;
+/** Closed COF type set I/R/H/E/D/M/N/C (installments, recurring, reauthorization, resubmission, delayed, incremental, no show, other); this tightens the former string type. Workbook Parámetros de Entrada row 6 and COF guide RS.TE.CEL.MAN.0022 v1.1. The guide says COF_INI can be omitted for Identifier="REQUIRED" and SIS manages it on successive operations without rejecting a supplied value; the workbook calls it mandatory for Visa/MC, so this client explicitly sends "S" for tokenize and "N" for chargeMit. The live table is a later edition and adds type 15 for COF_INI/COF_TYPE beyond workbook v2.1's 0,1,7. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export type CofType = "I" | "R" | "H" | "E" | "D" | "M" | "N" | "C";
 
 /** PAN, expiry date, and CVV2 sent as Ds_Merchant_Pan, Ds_Merchant_ExpiryDate, and Ds_Merchant_CVV2. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export interface CardData {
@@ -20,13 +20,38 @@ export interface CardData {
   readonly Ds_Merchant_CVV2: string;
 }
 
-/** EMV3DS request object sent in Ds_Merchant_EMV3DS. Manual §6.5.1–6.5.5, pp.23–29. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
+/** EMV 3DS v2.1.0 accepts 01–06 (`^(0[1-6]|[89][0-9])$`), and v2.2.0 widens the pattern to `^(0[1-7]|[89][0-9])$` without assigning a meaning to 07 in its value table. The codes are 01 payment, 02 recurring, 03 instalment, 04 add card, 05 maintain card, and 06 cardholder verification as part of EMV token ID&V (EMV 3DS v2.1.0/v2.2.0, AReq threeDSRequestorAuthenticationInd). https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export type ThreeDSRequestorAuthenticationInd = "01" | "02" | "03" | "04" | "05" | "06" | "07";
+
+/** Prior authentication data for 3RI; methods 01 ACS frictionless, 02 ACS challenge, 03 AVS, 04 other issuer method. EMV 3DS v2.1.0/v2.2.0, AReq threeDSRequestorPriorAuthenticationInfo. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export interface ThreeDSRequestorPriorAuthenticationInfo {
+  /** Maximum 2048 characters. */
+  readonly threeDSReqPriorAuthData?: string;
+  readonly threeDSReqPriorAuthMethod?: "01" | "02" | "03" | "04";
+  /** UTC YYYYMMDDHHMM. */
+  readonly threeDSReqPriorAuthTimestamp?: string;
+  /** ACS transaction id, maximum 36 characters. */
+  readonly threeDSReqPriorRef?: string;
+}
+
+/** Requestor authentication data from workbook sheet threeDSRequestorAuthenticationInfo; methods 01–06, with 07–79 and 80–99 reserved. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export interface ThreeDSRequestorAuthenticationInfo {
+  /** Maximum 2048 characters. */
+  readonly threeDSReqAuthData?: string;
+  readonly threeDSReqAuthMethod?: "01" | "02" | "03" | "04" | "05" | "06";
+  /** UTC YYYYMMDDHHMM. */
+  readonly threeDSReqAuthTimestamp?: string;
+}
+
+/** EMV3DS request object sent in Ds_Merchant_EMV3DS. REST manual §9.3, p.39 temporarily withdraws its 3RI/OTA chapter pending brand specifications; the parameter table and SIS0655–SIS0661 still define these fields, which are typed and checked here without claiming broader gateway support. Manual §6.5.1–6.5.5, pp.23–29. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
 export interface Emv3ds {
   readonly threeDSInfo:
     | "CardData"
     | "AuthenticationData"
     | "ChallengeResponse"
-    | "CardConfiguration";
+    | "CardConfiguration"
+    | "3RI-Recurring"
+    | "3RI-OTA";
   readonly protocolVersion?: string;
   readonly threeDSServerTransID?: string;
   readonly threeDSCompInd?: "Y" | "N" | "U";
@@ -49,7 +74,9 @@ export interface Emv3ds {
   readonly acctID?: string;
   readonly acctInfo?: Record<string, unknown>;
   readonly merchantRiskIndicator?: Record<string, unknown>;
-  readonly threeDSRequestorAuthenticationInfo?: Record<string, unknown>;
+  readonly threeDSRequestorAuthenticationInd?: ThreeDSRequestorAuthenticationInd;
+  readonly threeDSRequestorPriorAuthenticationInfo?: ThreeDSRequestorPriorAuthenticationInfo;
+  readonly threeDSRequestorAuthenticationInfo?: ThreeDSRequestorAuthenticationInfo;
   readonly [key: string]: unknown;
 }
 
@@ -100,6 +127,8 @@ export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_Cof_Txnid?: string;
   readonly Ds_Merchant_Cof_Type?: CofType;
   readonly Ds_Merchant_EMV3DS?: Emv3dsData;
+  /** Initial Autenticación de Viajes Online request, type "7", value "S"; absent on follow-up type "0" 3RI-OTA charges. Live parameter table, "Petición inicial de OTA (Marzo 2020)"; absent from workbook. REST manual §9.3, p.39 temporarily withdraws the chapter pending brand specifications. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+  readonly Ds_Merchant_OTA?: "S";
 }
 
 // Preserves the 1.x request fields without brands for the deprecated façade. Remove it with the façade.

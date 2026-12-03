@@ -141,6 +141,24 @@ export interface TokenPaymentInput {
   readonly emv3ds?: Emv3ds;
 }
 
+/** Cardholder-absent merchant-initiated payment. Supply a Redsys card reference or the initial CIT TID; SCA exemptions including MIT require acquiring-entity activation. One-click cardholder-present payments still require SCA and are not MIT (REST manual §9.2, p.38). The COF guide RS.TE.CEL.MAN.0022 v1.1 says COF_INI is unnecessary when requesting a reference and SIS manages it on successive operations, but does not reject it. The workbook row calls it mandatory for Visa/MC, so tokenize sends "S" and chargeMit sends "N" explicitly. The later live parameter table also adds type 15 to COF_INI/COF_TYPE beyond workbook v2.1's 0,1,7. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/ */
+export interface MitPaymentInput {
+  readonly order: OrderId;
+  readonly amount: AmountInCents;
+  readonly currency?: CurrencyCode;
+  readonly token?: CardToken;
+  readonly cof?: {
+    readonly txnid?: string;
+    readonly type?: CofType;
+    readonly group?: string;
+  };
+  readonly description?: string;
+  readonly merchantData?: string;
+  readonly merchantUrl?: string;
+  readonly titular?: string;
+  readonly consumerLanguage?: string;
+}
+
 /** Outcome of a verified initial CIT tokenisation payment. Card-data return requires acquiring-entity configuration; never log the card reference. Manual "Petición de Tokenización (Pago por Referencia-Pago 1-Clic)", pp.49–50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
 export type TokenizationResult =
   | {
@@ -185,6 +203,8 @@ export interface PaymentInput {
   readonly payMethods?: PayMethod;
   readonly cof?: CofData;
   readonly dcc?: DccSelection;
+  /** Only honoured by createPaymentRequest for the initial online travel agency authentication (type "7", Ds_Merchant_OTA="S"). Follow-up charges use type "0" with 3RI-OTA and prior authentication from the initial response. REST manual §9.3, p.39 withdraws the chapter pending brand specifications; confirm acquiring-entity enablement. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+  readonly ota?: boolean;
   /** Applies to payments and preauthorisations. `xpay`/`google` in Ds_Merchant_PayMethods only forces the hosted redirection screen and is not part of PayMethod. Apple Pay guide p.6; Google Pay guide p.7. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/ */
   readonly xpay?: XPayData;
 }
@@ -291,10 +311,10 @@ export type CardCheckResult =
 
 /** REST operations mapped to Ds_Merchant_TransactionType 0, 1, 2, 3, 9 and iniciaPeticion. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export interface RedsysClient {
-  /** Signs the supplied payment fields without validating the wallet payload. */
+  /** Signs payment fields, optionally for type "7" initial OTA authentication; defaults to type "0". REST manual §9.3, p.39. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
   createPaymentRequest(
     input: PaymentInput,
-    options?: { endpoint?: string },
+    options?: { endpoint?: string; transactionType?: TransactionType },
   ): Promise<PaymentRequest>;
   processPayment(input: PaymentInput): Promise<PaymentResult>;
   /**
@@ -313,6 +333,8 @@ export interface RedsysClient {
   tokenize(input: TokenizationInput): Promise<TokenizationResult>;
   /** Charge a validated card reference; grouped merchants require acquiring-entity setup. Manual "Petición de pago con Tokenización", p.50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
   chargeToken(input: TokenPaymentInput): Promise<PaymentResult>;
+  /** Send a cardholder-absent MIT with direct payment and COF_INI="N"; acquiring-entity activation is required. REST manual §9.2, p.38. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
+  chargeMit(input: MitPaymentInput): Promise<PaymentResult>;
   /**
    * Authorise an unauthenticated mail order or telephone order payment. Redsys returns
    * Ds_SecurePayment as "0". The merchant transcribes the card data within its PCI DSS scope.
@@ -538,6 +560,16 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     }
   };
   const submitPayment = async (input: PaymentInput, type: "0" | "1"): Promise<PaymentResult> => {
+    const threeDsError = validateThreeRi(input.emv3ds);
+    if (threeDsError) return { outcome: "error", error: threeDsError };
+    if (input.ota)
+      return {
+        outcome: "error",
+        error: new PaymentError(
+          "malformed-parameters",
+          "OTA applies only to the initial type 7 authentication signed with createPaymentRequest",
+        ),
+      };
     if (input.xpay && !input.xpay.data.trim()) {
       return {
         outcome: "error",
@@ -548,11 +580,17 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
   };
   return {
     createPaymentRequest: (input, override) =>
-      createPaymentRequest(paymentParameters(input, "0"), {
-        merchantKey: options.merchantKey,
-        version,
-        endpoint: override?.endpoint ?? processEndpoint,
-      }),
+      createPaymentRequest(
+        {
+          ...paymentParameters(input, override?.transactionType ?? "0"),
+          Ds_Merchant_OTA: input.ota ? "S" : undefined,
+        },
+        {
+          merchantKey: options.merchantKey,
+          version,
+          endpoint: override?.endpoint ?? processEndpoint,
+        },
+      ),
     processPayment: (input) => submitPayment(input, "0"),
     processBizum: (input) => {
       if (!/^\+?\d{5,15}$/.test(input.mobileNumber))
@@ -638,6 +676,8 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
           error: new PaymentError("malformed-parameters", "Invalid card reference"),
         };
       }
+      const threeDsError = validateThreeRi(input.emv3ds);
+      if (threeDsError) return { outcome: "error", error: threeDsError };
       return payment({
         ...paymentParameters(
           {
@@ -658,6 +698,37 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
           "0",
         ),
         Ds_Merchant_Identifier: token,
+        Ds_Merchant_Cof_Txnid: input.cof?.txnid,
+        Ds_Merchant_Cof_Type: input.cof?.type,
+        Ds_Merchant_Group: input.cof?.group,
+      });
+    },
+    async chargeMit(input) {
+      let token: CardToken | undefined;
+      if (input.token !== undefined) {
+        try {
+          token = parseCardToken(input.token);
+        } catch {
+          return {
+            outcome: "error",
+            error: new PaymentError("malformed-parameters", "Invalid card reference"),
+          };
+        }
+      }
+      if (!token && !input.cof?.txnid)
+        return {
+          outcome: "error",
+          error: new PaymentError(
+            "malformed-parameters",
+            "MIT requires a card reference or a COF transaction id",
+          ),
+        };
+      return payment({
+        ...paymentParameters(input, "0"),
+        Ds_Merchant_Identifier: token,
+        Ds_Merchant_Excep_SCA: "MIT",
+        Ds_Merchant_DirectPayment: "true",
+        Ds_Merchant_Cof_Ini: "N",
         Ds_Merchant_Cof_Txnid: input.cof?.txnid,
         Ds_Merchant_Cof_Type: input.cof?.type,
         Ds_Merchant_Group: input.cof?.group,
@@ -722,4 +793,18 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
       }
     },
   };
+}
+
+function validateThreeRi(emv3ds?: Emv3ds): PaymentError | undefined {
+  if (emv3ds?.threeDSInfo !== "3RI-Recurring" && emv3ds?.threeDSInfo !== "3RI-OTA") return;
+  if (emv3ds.protocolVersion !== "2.2.0")
+    return new PaymentError("malformed-parameters", "3RI requires EMV 3DS 2.2.0");
+  if (
+    !emv3ds.threeDSRequestorPriorAuthenticationInfo ||
+    Object.keys(emv3ds.threeDSRequestorPriorAuthenticationInfo).length === 0
+  )
+    return new PaymentError(
+      "malformed-parameters",
+      "3RI requires prior authentication information",
+    );
 }
