@@ -20,13 +20,38 @@ export interface CardData {
   readonly Ds_Merchant_CVV2: string;
 }
 
-/** EMV3DS request object sent in Ds_Merchant_EMV3DS. Manual §6.5.1–6.5.5, pp.23–29. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
+/** AReq requestor authentication indicator: 01 payment, 02 recurring, 03 instalment, 04 add card, 05 maintain card, 06 EMV token ID&V, 07 (from v2.2.0) requestor use. EMV 3DS v2.1.0/v2.2.0, AReq threeDSRequestorAuthenticationInd. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export type ThreeDSRequestorAuthenticationInd = "01" | "02" | "03" | "04" | "05" | "06" | "07";
+
+/** Prior authentication data for 3RI; methods 01 ACS frictionless, 02 ACS challenge, 03 AVS, 04 other issuer method. EMV 3DS v2.1.0/v2.2.0, AReq threeDSRequestorPriorAuthenticationInfo. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export interface ThreeDSRequestorPriorAuthenticationInfo {
+  /** Maximum 2048 characters. */
+  readonly threeDSReqPriorAuthData?: string;
+  readonly threeDSReqPriorAuthMethod?: "01" | "02" | "03" | "04";
+  /** UTC YYYYMMDDHHMM. */
+  readonly threeDSReqPriorAuthTimestamp?: string;
+  /** ACS transaction id, maximum 36 characters. */
+  readonly threeDSReqPriorRef?: string;
+}
+
+/** Requestor authentication data from workbook sheet threeDSRequestorAuthenticationInfo; methods 01–06, with 07–79 and 80–99 reserved. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export interface ThreeDSRequestorAuthenticationInfo {
+  /** Maximum 2048 characters. */
+  readonly threeDSReqAuthData?: string;
+  readonly threeDSReqAuthMethod?: "01" | "02" | "03" | "04" | "05" | "06";
+  /** UTC YYYYMMDDHHMM. */
+  readonly threeDSReqAuthTimestamp?: string;
+}
+
+/** EMV3DS request object sent in Ds_Merchant_EMV3DS. REST manual §9.3, p.39 temporarily withdraws its 3RI/OTA chapter pending brand specifications; the parameter table and SIS0655–SIS0661 still define these fields, which are typed and checked here without claiming broader gateway support. Manual §6.5.1–6.5.5, pp.23–29. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
 export interface Emv3ds {
   readonly threeDSInfo:
     | "CardData"
     | "AuthenticationData"
     | "ChallengeResponse"
-    | "CardConfiguration";
+    | "CardConfiguration"
+    | "3RI-Recurring"
+    | "3RI-OTA";
   readonly protocolVersion?: string;
   readonly threeDSServerTransID?: string;
   readonly threeDSCompInd?: "Y" | "N" | "U";
@@ -49,7 +74,9 @@ export interface Emv3ds {
   readonly acctID?: string;
   readonly acctInfo?: Record<string, unknown>;
   readonly merchantRiskIndicator?: Record<string, unknown>;
-  readonly threeDSRequestorAuthenticationInfo?: Record<string, unknown>;
+  readonly threeDSRequestorAuthenticationInd?: ThreeDSRequestorAuthenticationInd;
+  readonly threeDSRequestorPriorAuthenticationInfo?: ThreeDSRequestorPriorAuthenticationInfo;
+  readonly threeDSRequestorAuthenticationInfo?: ThreeDSRequestorAuthenticationInfo;
   readonly [key: string]: unknown;
 }
 

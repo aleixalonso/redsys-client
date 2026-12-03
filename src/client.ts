@@ -558,6 +558,8 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     }
   };
   const submitPayment = async (input: PaymentInput, type: "0" | "1"): Promise<PaymentResult> => {
+    const threeDsError = validateThreeRi(input.emv3ds);
+    if (threeDsError) return { outcome: "error", error: threeDsError };
     if (input.xpay && !input.xpay.data.trim()) {
       return {
         outcome: "error",
@@ -773,4 +775,18 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
       }
     },
   };
+}
+
+function validateThreeRi(emv3ds?: Emv3ds): PaymentError | undefined {
+  if (emv3ds?.threeDSInfo !== "3RI-Recurring" && emv3ds?.threeDSInfo !== "3RI-OTA") return;
+  if (emv3ds.protocolVersion !== "2.2.0")
+    return new PaymentError("malformed-parameters", "3RI requires EMV 3DS 2.2.0");
+  if (
+    !emv3ds.threeDSRequestorPriorAuthenticationInfo ||
+    Object.keys(emv3ds.threeDSRequestorPriorAuthenticationInfo).length === 0
+  )
+    return new PaymentError(
+      "malformed-parameters",
+      "3RI requires prior authentication information",
+    );
 }

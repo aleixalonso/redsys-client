@@ -597,6 +597,78 @@ test("MIT accepts a COF TID without a reference and rejects missing or malformed
   expect(send).not.toHaveBeenCalled();
 });
 
+test.each(["3RI-Recurring", "3RI-OTA"] as const)(
+  "%s requires EMV 3DS 2.2.0 and prior authentication",
+  async (threeDSInfo) => {
+    const send = vi.fn(fake().send);
+    const api = client({ send });
+    for (const emv3ds of [
+      {
+        threeDSInfo,
+        protocolVersion: "2.1.0",
+        threeDSRequestorPriorAuthenticationInfo: { threeDSReqPriorRef: "acs-id" },
+      },
+      { threeDSInfo, protocolVersion: "2.2.0" },
+      { threeDSInfo, protocolVersion: "2.2.0", threeDSRequestorPriorAuthenticationInfo: {} },
+    ]) {
+      expect(await api.processPayment({ order, amount: input.amount, emv3ds })).toMatchObject({
+        outcome: "error",
+        error: { code: "malformed-parameters" },
+      });
+    }
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
+test("3RI carries typed prior authentication and ordinary authentication remains valid", async () => {
+  const seen: string[] = [];
+  const api = client(
+    fake(responseParameters, 200, (_request, parameters) => {
+      const emv3ds = parameters.Ds_Merchant_EMV3DS as Record<string, unknown>;
+      seen.push(String(emv3ds.threeDSInfo));
+      if (emv3ds.threeDSInfo === "3RI-OTA")
+        expect(emv3ds).toMatchObject({
+          protocolVersion: "2.2.0",
+          threeDSRequestorPriorAuthenticationInfo: { threeDSReqPriorRef: "acs-id" },
+        });
+    }),
+  );
+  expect(
+    await api.processPayment({
+      order,
+      amount: input.amount,
+      emv3ds: {
+        threeDSInfo: "3RI-OTA",
+        protocolVersion: "2.2.0",
+        threeDSRequestorAuthenticationInd: "02",
+        threeDSRequestorPriorAuthenticationInfo: { threeDSReqPriorRef: "acs-id" },
+      },
+    }),
+  ).toMatchObject({ outcome: "authorised" });
+  expect(
+    await api.processPayment({
+      order,
+      amount: input.amount,
+      emv3ds: {
+        threeDSInfo: "3RI-Recurring",
+        protocolVersion: "2.2.0",
+        threeDSRequestorPriorAuthenticationInfo: { threeDSReqPriorAuthMethod: "02" },
+      },
+    }),
+  ).toMatchObject({ outcome: "authorised" });
+  expect(
+    await api.processPayment({ order, amount: input.amount, emv3ds: { threeDSInfo: "CardData" } }),
+  ).toMatchObject({ outcome: "authorised" });
+  expect(
+    await api.processPayment({
+      order,
+      amount: input.amount,
+      emv3ds: { threeDSInfo: "AuthenticationData" },
+    }),
+  ).toMatchObject({ outcome: "authorised" });
+  expect(seen).toEqual(["3RI-OTA", "3RI-Recurring", "CardData", "AuthenticationData"]);
+});
+
 test("SIS, HTTP and network failures return typed errors", async () => {
   const sis = client({
     send: async () => ({ status: 200, headers: {}, body: '{"errorCode":"SIS0042"}' }),
