@@ -1,9 +1,5 @@
 import { encodeMerchantParameters } from "../merchant/codec";
-import {
-  type MerchantOperationParameters,
-  type MerchantParameters,
-  toWireParameters,
-} from "../merchant/parameters";
+import { type PaymentRequestParameters, toWireParameters } from "../merchant/parameters";
 import { createSigner, DEFAULT_SIGNATURE_VERSION } from "../signature/signer";
 import type {
   MerchantKey,
@@ -43,7 +39,7 @@ export interface PaymentRequest {
 
 /** Build and sign Ds_MerchantParameters for a REST request without sending it. Manual §3, pp.11–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export async function createPaymentRequest(
-  parameters: MerchantParameters | MerchantOperationParameters,
+  parameters: PaymentRequestParameters,
   options: { merchantKey: MerchantKey; version?: SignatureVersion; endpoint: string },
 ): Promise<PaymentRequest> {
   const version = options.version ?? DEFAULT_SIGNATURE_VERSION;

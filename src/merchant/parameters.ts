@@ -155,6 +155,11 @@ export type MerchantOperationParameters = Omit<
   "Ds_Merchant_Amount" | "Ds_Merchant_Currency"
 >;
 
+/** Parameters accepted by createPaymentRequest for a complete payment or an amount-free type 44 reference deletion. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export type PaymentRequestParameters =
+  | MerchantParameters
+  | (MerchantOperationParameters & { readonly Ds_Merchant_TransactionType: "44" });
+
 // Preserves the 1.x request fields without brands for the deprecated façade. Remove it with the façade.
 /** Legacy unbranded Ds_Merchant_* input fields for the Redsys façade. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export interface LegacyMerchantParameters {

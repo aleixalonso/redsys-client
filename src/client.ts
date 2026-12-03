@@ -13,8 +13,8 @@ import type {
   CofType,
   CurrencyCode,
   Emv3ds,
-  MerchantOperationParameters,
   MerchantParameters,
+  PaymentRequestParameters,
   ScaExemption,
   TransactionType,
 } from "./merchant/parameters";
@@ -543,7 +543,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     Ds_Merchant_Rts: type === "3" ? input.rts : undefined,
   });
   const send = async (
-    parameters: MerchantParameters | MerchantOperationParameters,
+    parameters: PaymentRequestParameters,
     endpoint: string,
   ): Promise<{ version: SignatureVersion; value: Record<string, unknown> }> => {
     const request = await createPaymentRequest(parameters, {
@@ -863,7 +863,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         };
       }
       try {
-        const parameters: MerchantOperationParameters = {
+        const parameters: PaymentRequestParameters = {
           Ds_Merchant_MerchantCode: options.merchantCode,
           Ds_Merchant_Terminal: options.terminal,
           Ds_Merchant_Order: input.order,

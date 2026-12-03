@@ -46,6 +46,7 @@ export type {
   LegacyMerchantParameters,
   MerchantOperationParameters,
   MerchantParameters,
+  PaymentRequestParameters,
   ScaExemption,
   ThreeDSRequestorAuthenticationInd,
   ThreeDSRequestorAuthenticationInfo,
