@@ -259,7 +259,7 @@ if (first.outcome === "tokenized") {
 }
 ```
 
-`cofType` carries a Redsys COF type such as `"R"` for recurring or `"I"` for instalments; the client forwards the supplied value. Redsys-managed tokenisation needs no activation. Receiving `Ds_Card_Number` or `Ds_Card_Last4` requires the acquiring entity to configure card-data return. To share references between merchants, ask the entity to create a merchant grouping and pass its identifier as `cof.group` on `chargeToken`. Redsys documents deactivation with `Ds_Merchant_TransactionType: "44"`; this client does not expose that operation. [Redsys tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/) · [CIT tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/)
+`cofType` accepts eight Redsys codes: `"I"` for instalments, `"R"` for recurring, `"H"` for reauthorization, `"E"` for resubmission, `"D"` for delayed, `"M"` for incremental, `"N"` for no show, and `"C"` for other. Redsys-managed tokenisation needs no activation. Receiving `Ds_Card_Number` or `Ds_Card_Last4` requires the acquiring entity to configure card-data return. To share references between merchants, ask the entity to create a merchant grouping and pass its identifier as `cof.group` on `chargeToken`. Redsys documents deactivation with `Ds_Merchant_TransactionType: "44"`; this client does not expose that operation. [Redsys tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/) · [CIT tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/)
 
 ## MIT payments
 
@@ -282,10 +282,17 @@ Three-requestor-initiated (3RI) follow-up charges need EMV 3DS 2.2.0 and `threeD
 
 ```ts
 const initial = await client.createPaymentRequest(
-  { order, amount, ota: true },
+  {
+    order,
+    amount,
+    card,
+    emv3ds: { threeDSInfo: "CardData" },
+    ota: true,
+  },
   { transactionType: "7" },
 );
-// After the initial authentication, retain its prior authentication data.
+// Send initial.body and verify the signed response. Retain
+// Ds_EMV3DS.threeDSRequestorPriorAuthenticationInfo from it.
 const followUp = await client.processPayment({
   order: nextOrder,
   amount: nextAmount,
