@@ -14,7 +14,7 @@ Every item below lists its public or planned signature. Status describes library
 | REST | REST | shipped in 3.0.0 | `createRedsysClient(options): RedsysClient` |
 | inSite | inSite | shipped in 3.2.0 | `createInSiteRequest(input: PaymentInput, options: RedsysClientOptions): Promise<PaymentRequest>` |
 | inApp (Android/iOS) | inApp | later | `createInAppRequest(input: PaymentInput, options: RedsysClientOptions): Promise<PaymentRequest>` |
-| MOTO | MOTO | shipped in 3.2.0 | `processMotoPayment(input: PaymentInput): Promise<PaymentResult>` (`Ds_Merchant_DirectPayment: "moto"`) |
+| MOTO | MOTO | shipped in 3.6.0 | `processMotoPayment(input: PaymentInput): Promise<PaymentResult>` and `preauthorizeMoto(input: PaymentInput): Promise<PaymentResult>` (`Ds_Merchant_DirectPayment: "moto"`) |
 | PayGold | PayGold | later | `createPayGoldLink(input: PayGoldInput): Promise<PayGoldResult>` (`Ds_Merchant_TransactionType: "15"`) |
 | Módulos de pago | Módulos de pago | out of scope | no library surface; merchants verify notifications with `parseRestNotification` |
 
@@ -25,8 +25,12 @@ Every item below lists its public or planned signature. Status describes library
 | Authorisation | Autorización | shipped in 3.0.0 | `client.processPayment(input: PaymentInput): Promise<PaymentResult>` |
 | Preauthorisation | Preautorización | shipped in 3.0.0 | `client.preauthorize(input: PaymentInput): Promise<PaymentResult>` |
 | Confirmation | Confirmación | shipped in 3.0.0 | `client.confirm(input: TransactionInput): Promise<PaymentResult>` |
+| Partial confirmation | Confirmación Parcial de Preautorización | shipped in 3.6.0 | `client.confirmPartial(input: PartialConfirmationInput): Promise<PaymentResult>` |
 | Refund | Devolución | shipped in 3.0.0 | `client.refund(input: TransactionInput): Promise<PaymentResult>` |
 | Cancellation | Anulación | shipped in 3.0.0 | `client.cancel(input: TransactionInput): Promise<PaymentResult>` |
+| Refund cancellation | Anulación de devolución | shipped in 3.6.0 | `client.cancelRefund(input: TransactionInput): Promise<PaymentResult>` |
+| Payment cancellation | Anulación de autorización (type 45) | later | dedicated type-45 method |
+| Authentication-confirmation cancellation | Anulación de confirmación de autenticación (type 47) | later | dedicated type-47 method |
 | Card validation | Validación de tarjeta (iniciaPeticion) | shipped in 3.0.0 | `client.checkCard(input: CardCheckInput): Promise<CardCheckResult>` |
 | Card authentication | Autenticación de tarjeta (transactionType `17`, PUCE) | later | `client.authenticateCard(input: CardAuthenticationInput): Promise<PaymentResult>` |
 | Bizum | Bizum | shipped in 3.4.0 | `client.processBizum(input: BizumInput): Promise<PaymentResult>` |
@@ -37,6 +41,7 @@ Every item below lists its public or planned signature. Status describes library
 | --- | --- | --- | --- |
 | DCC | DCC | shipped in 3.3.0 | `checkCard({ ..., dcc: true })` returning `dcc?: DccInfo`, and `processPayment({ ..., dcc: { currency, amount } })` |
 | CIT tokenisation | Tokenización CIT | shipped in 3.3.0 | `client.tokenize(input: TokenizationInput): Promise<TokenizationResult>` and `client.chargeToken(input: TokenPaymentInput): Promise<PaymentResult>` |
+| Reference deactivation | Borrar Referencia | shipped in 3.6.0 | `client.deactivateReference(input: ReferenceDeactivationInput): Promise<ReferenceDeactivationResult>` |
 | MIT tokenisation | Tokenización MIT | shipped in 3.5.0 | `client.chargeMit(input: MitPaymentInput): Promise<PaymentResult>` with the MIT exemption, direct payment, and COF fields |
 | 3RI / OTA | 3RI / OTA | shipped in 3.5.0 | `PaymentInput.emv3ds` 3RI fields; `ota?: boolean`; `createPaymentRequest(input, { transactionType: "7" })` |
 
@@ -47,7 +52,7 @@ Every item below lists its public or planned signature. Status describes library
 | Bizum | Bizum | shipped in 3.4.0 | see Operations; `payMethods: "z"` remains available |
 | Apple Pay | Apple Pay | shipped in 3.4.0 | `xpay: { origin: "Apple", type: "WEB" \| "InApp", data: string }` on `PaymentInput` (`DS_XPAYDATA`, `DS_XPAYORIGEN`, `DS_XPAYTYPE`) |
 | Google Pay | Google Pay | shipped in 3.4.0 | same `xpay` field with `origin: "Android"`, emitted as `DS_XPAYTYPE: "Google"` |
-| PayPal | PayPal | later | `payMethods: "p"` plus the PayPal response fields typed on `PaymentResponseParameters` |
+| PayPal | PayPal | shipped in 3.6.0 | `PaymentInput.payMethods: "p"`, `shippingAddressPyp?: boolean`, and PayPal response fields on `PaymentResponseParameters` |
 
 ## SCA / PSD2
 
@@ -69,4 +74,4 @@ SOAP needs a small XML reader written in-house because the package has zero runt
 
 ## What remains
 
-The rows still marked `later` are inApp, PayGold, card authentication (PUCE), PayPal, MOTO preauthorisation, partial confirmation, refund cancellation, and reference deactivation. The last four are described by Redsys but have no dedicated roadmap row yet.
+The rows still marked `later` are inApp, PayGold, card authentication (PUCE), payment cancellation (type 45), and authentication-confirmation cancellation (type 47). The live transaction table defines types 44, 46 and 48 shipped in 3.6.0; REST manual v4.0.1 §10, p.49 omits them.

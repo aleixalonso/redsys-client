@@ -13,6 +13,7 @@ import type {
   CofType,
   CurrencyCode,
   Emv3ds,
+  MerchantOperationParameters,
   MerchantParameters,
   ScaExemption,
   TransactionType,
@@ -54,7 +55,7 @@ export interface CardData {
   cvv2?: string;
 }
 
-/** Payment method codes sent as Ds_Merchant_PayMethods. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+/** Payment method codes sent as Ds_Merchant_PayMethods. The PayPal guide and older workbook use lowercase "p"; the current live workbook prints "P". This client emits the guide's lowercase value. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-paypal/ */
 export type PayMethod = "z" | "p" | "C";
 
 /** Bizum permits only TRA and LWV exemptions. Bizum guide §7.2, pp.28–29. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
@@ -201,6 +202,8 @@ export interface PaymentInput {
   readonly emv3ds?: Emv3ds;
   readonly excepSca?: ScaExemption;
   readonly payMethods?: PayMethod;
+  /** Request PayPal shipping fields with "S" when true; false omits the field. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-paypal/ */
+  readonly shippingAddressPyp?: boolean;
   readonly cof?: CofData;
   readonly dcc?: DccSelection;
   /** Only honoured by createPaymentRequest for the initial online travel agency authentication (type "7", Ds_Merchant_OTA="S"). Follow-up charges use type "0" with 3RI-OTA and prior authentication from the initial response. REST manual §9.3, p.39 withdraws the chapter pending brand specifications; confirm acquiring-entity enablement. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
@@ -217,7 +220,58 @@ export interface TransactionInput {
   readonly authorisationCode?: string;
   readonly transactionDate?: string;
   readonly merchantData?: string;
+  /** Returned as `rts` by a partial confirmation; sent only when refunding that confirmation. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+  readonly rts?: string;
 }
+
+/** Partial confirmation of a preauthorisation, type 48. Multiple confirmations may total at most the preauthorised amount. Type 48 is in the live table but absent from REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export interface PartialConfirmationInput extends TransactionInput {
+  readonly authorisedAmount: AmountInCents;
+}
+
+/** Delete a Redsys card reference with a fresh order id; Redsys rejects a repeated order id. Type 44 is in the live table but absent from REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
+export interface ReferenceDeactivationInput {
+  readonly order: OrderId;
+  readonly token: CardToken;
+}
+
+/** Signed amount-free response to reference deletion. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
+export interface ReferenceDeactivationResponseParameters {
+  readonly Ds_Order: OrderId;
+  readonly Ds_Response: string;
+  readonly Ds_MerchantCode: string;
+  readonly Ds_Terminal?: string;
+  readonly Ds_TransactionType?: string;
+  readonly [field: string]: unknown;
+}
+
+/** Outcome of a verified type 44 reference deletion. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
+export type ReferenceDeactivationResult =
+  | {
+      readonly outcome: "deactivated";
+      readonly version: SignatureVersion;
+      readonly parameters: ReferenceDeactivationResponseParameters;
+    }
+  | {
+      readonly outcome: "denied";
+      readonly version: SignatureVersion;
+      readonly responseCode: string;
+      readonly parameters: ReferenceDeactivationResponseParameters;
+    }
+  | { readonly outcome: "error"; readonly error: PaymentError };
+
+/** PayPal payment status values documented by Redsys; the response field also accepts unknown strings from the wire. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-paypal/ */
+export type PayPalPaymentStatus =
+  | "Completed"
+  | "Denied"
+  | "Expired"
+  | "Failed"
+  | "In-Progress"
+  | "Partially-Refunded"
+  | "Pending"
+  | "Refunded"
+  | "Reversed"
+  | "Voided";
 
 /** Card authentication input for iniciaPeticionREST. Manual §6.5.1, pp.23–24. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operacion-autenticacion/ */
 export interface CardCheckInput {
@@ -262,6 +316,33 @@ export interface PaymentResponseParameters {
   readonly Ds_Bizum_MobileNumber?: string;
   readonly Ds_Bizum_IdOper?: string;
   readonly Ds_ProcessedPayMethod?: string;
+  /** Signed partial-confirmation reference for a later type 3 refund. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+  readonly rts?: string;
+  /** PayPal fields returned by the hosted payment screen. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-paypal/ */
+  readonly PayPal_PayerId?: string;
+  readonly PayPal_PayerMail?: string;
+  readonly PayPal_Token?: string;
+  readonly PayPal_TransactionId?: string;
+  readonly PayPal_CountryCode?: string;
+  readonly PayPal_PaymentStatus?: PayPalPaymentStatus | (string & {});
+  /** Optional PayPal shipping fields. `ShipToSecondaryCit` is truncated as printed in the guide. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-paypal/ */
+  readonly AddressStatus?: string;
+  readonly ShipToName?: string;
+  readonly ShipToSecondaryName?: string;
+  readonly ShipToStreet?: string;
+  readonly ShipToStreet2?: string;
+  readonly ShipToSecondAddr1?: string;
+  readonly ShipToSecondAddr2?: string;
+  readonly ShipToCity?: string;
+  readonly ShipToSecondaryCit?: string;
+  readonly ShipToState?: string;
+  readonly ShipToSecondaryState?: string;
+  readonly ShipToZip?: string;
+  readonly ShipToSecondaryZip?: string;
+  readonly ShipToCountryCode?: string;
+  readonly ShipToSecondaryCountryCode?: string;
+  readonly ShipToPhoneNum?: string;
+  readonly ShipToSecondaryPhoneNum?: string;
   readonly Ds_RtpBackupHtml?: string;
   readonly Ds_RtpBackupTemplate?: string;
   readonly [field: string]: unknown;
@@ -309,7 +390,7 @@ export type CardCheckResult =
     }
   | { readonly outcome: "error"; readonly error: PaymentError };
 
-/** REST operations mapped to Ds_Merchant_TransactionType 0, 1, 2, 3, 9 and iniciaPeticion. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
+/** REST operations mapped to Ds_Merchant_TransactionType and iniciaPeticion. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export interface RedsysClient {
   /** Signs payment fields, optionally for type "7" initial OTA authentication; defaults to type "0". REST manual §9.3, p.39. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
   createPaymentRequest(
@@ -342,17 +423,24 @@ export interface RedsysClient {
    * must allow card data capture.
    * A missing `card`, or a supplied `emv3ds`, returns a `malformed-parameters` error before any request is sent.
    *
-   * Uses lowercase "moto" as listed in the parameter table. MOTO preauthorisation uses
-   * the same flag with transaction type "1" and is not exposed by this client yet.
+   * Uses lowercase "moto" as listed in the parameter table. The guide's preauthorisation sample uses uppercase "MOTO" inconsistently.
    *
    * https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/
    * https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/
    */
   processMotoPayment(input: PaymentInput): Promise<PaymentResult>;
+  /** MOTO preauthorisation, type 1, with lowercase "moto". The guide's uppercase "MOTO" sample conflicts with the parameter table. Follow with ordinary `confirm` (type 2) without a MOTO flag: DIRECTPAYMENT does not allow type 2. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/ */
+  preauthorizeMoto(input: PaymentInput): Promise<PaymentResult>;
   preauthorize(input: PaymentInput): Promise<PaymentResult>;
   confirm(input: TransactionInput): Promise<PaymentResult>;
+  /** Confirm part of a preauthorisation with type 48. Multiple partial confirmations may total at most the authorised amount; the signed `rts` is needed for a later refund. Type 48 is in the live table but absent from REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+  confirmPartial(input: PartialConfirmationInput): Promise<PaymentResult>;
   refund(input: TransactionInput): Promise<PaymentResult>;
   cancel(input: TransactionInput): Promise<PaymentResult>;
+  /** Cancel a refund within Redsys' 48-hour window, type 46. Type 46 is in the live table but absent from REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/funcionalidades-anulaciones.html */
+  cancelRefund(input: TransactionInput): Promise<PaymentResult>;
+  /** Deactivate a Redsys card reference, type 44, using a fresh order id; repeated ids are rejected. The request has no amount or currency. Type 44 is in the live table but absent from REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
+  deactivateReference(input: ReferenceDeactivationInput): Promise<ReferenceDeactivationResult>;
   checkCard(input: CardCheckInput): Promise<CardCheckResult>;
 }
 
@@ -428,6 +516,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     Ds_Merchant_EMV3DS: input.emv3ds,
     Ds_Merchant_Excep_SCA: input.excepSca,
     Ds_Merchant_PayMethods: input.payMethods,
+    Ds_Merchant_ShippingAddressPyp: input.shippingAddressPyp ? "S" : undefined,
     DS_XPAYDATA: input.xpay?.data,
     DS_XPAYORIGEN: input.xpay?.type,
     DS_XPAYTYPE: input.xpay ? (input.xpay.origin === "Android" ? "Google" : "Apple") : undefined,
@@ -446,9 +535,10 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     Ds_Merchant_AuthorisationCode: input.authorisationCode,
     Ds_Merchant_TransactionDate: input.transactionDate,
     Ds_Merchant_MerchantData: input.merchantData,
+    Ds_Merchant_Rts: type === "3" ? input.rts : undefined,
   });
   const send = async (
-    parameters: MerchantParameters,
+    parameters: MerchantParameters | MerchantOperationParameters,
     endpoint: string,
   ): Promise<{ version: SignatureVersion; value: Record<string, unknown> }> => {
     const request = await createPaymentRequest(parameters, {
@@ -577,6 +667,12 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
       };
     }
     return payment(paymentParameters(input, type));
+  };
+  const submitMoto = (input: PaymentInput, type: "0" | "1"): Promise<PaymentResult> => {
+    const error = validateMoto(input);
+    return error
+      ? Promise.resolve({ outcome: "error", error })
+      : payment({ ...paymentParameters(input, type), Ds_Merchant_DirectPayment: "moto" });
   };
   return {
     createPaymentRequest: (input, override) =>
@@ -734,25 +830,62 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         Ds_Merchant_Group: input.cof?.group,
       });
     },
-    async processMotoPayment(input) {
-      if (!input.card) {
-        return {
-          outcome: "error",
-          error: new PaymentError("malformed-parameters", "MOTO payments require card data"),
-        };
-      }
-      if (input.emv3ds !== undefined) {
-        return {
-          outcome: "error",
-          error: new PaymentError("malformed-parameters", "MOTO payments do not accept EMV3DS"),
-        };
-      }
-      return payment({ ...paymentParameters(input, "0"), Ds_Merchant_DirectPayment: "moto" });
-    },
+    processMotoPayment: (input) => submitMoto(input, "0"),
+    preauthorizeMoto: (input) => submitMoto(input, "1"),
     preauthorize: (input) => submitPayment(input, "1"),
     confirm: (input) => payment(transactionParameters(input, "2")),
+    confirmPartial: (input) =>
+      input.amount > input.authorisedAmount
+        ? Promise.resolve({
+            outcome: "error",
+            error: new PaymentError(
+              "malformed-parameters",
+              "Partial confirmation cannot exceed the authorised amount",
+            ),
+          })
+        : payment(transactionParameters(input, "48")),
     refund: (input) => payment(transactionParameters(input, "3")),
     cancel: (input) => payment(transactionParameters(input, "9")),
+    cancelRefund: (input) => payment(transactionParameters(input, "46")),
+    async deactivateReference(input) {
+      let token: CardToken;
+      try {
+        token = parseCardToken(input.token);
+      } catch {
+        return {
+          outcome: "error",
+          error: new PaymentError("malformed-parameters", "Invalid card reference"),
+        };
+      }
+      try {
+        const parameters: MerchantOperationParameters = {
+          Ds_Merchant_MerchantCode: options.merchantCode,
+          Ds_Merchant_Terminal: options.terminal,
+          Ds_Merchant_Order: input.order,
+          Ds_Merchant_Identifier: token,
+          Ds_Merchant_TransactionType: "44",
+        };
+        const response = await send(parameters, processEndpoint);
+        const value = response.value;
+        const responseCode = field(value, "Ds_Response");
+        field(value, "Ds_MerchantCode");
+        const decoded = {
+          ...value,
+          Ds_Order: parseOrderId(field(value, "Ds_Order")),
+        } as ReferenceDeactivationResponseParameters;
+        return responseCode === "0000"
+          ? { outcome: "deactivated", version: response.version, parameters: decoded }
+          : { outcome: "denied", version: response.version, responseCode, parameters: decoded };
+      } catch (cause) {
+        return {
+          outcome: "error",
+          error:
+            cause instanceof PaymentError
+              ? new PaymentError(cause.code, "Reference deactivation failed")
+              : new InvalidResponseError("Invalid reference deactivation response"),
+        };
+      }
+    },
     async checkCard(input): Promise<CardCheckResult> {
       try {
         const parameters: MerchantParameters = {
@@ -793,6 +926,13 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
       }
     },
   };
+}
+
+function validateMoto(input: PaymentInput): PaymentError | undefined {
+  if (!input.card)
+    return new PaymentError("malformed-parameters", "MOTO payments require card data");
+  if (input.emv3ds !== undefined)
+    return new PaymentError("malformed-parameters", "MOTO payments do not accept EMV3DS");
 }
 
 function validateThreeRi(emv3ds?: Emv3ds): PaymentError | undefined {

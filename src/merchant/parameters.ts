@@ -4,8 +4,22 @@ import type { OrderId } from "./order";
 declare const centsBrand: unique symbol;
 /** Branded cents serialised as Ds_Merchant_Amount. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type AmountInCents = number & { readonly [centsBrand]: true };
-/** Allowed Ds_Merchant_TransactionType codes (manual §4; Parámetros xlsx, hoja DS_MERCHANT_TRANSACTIONTYPE). https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
-export type TransactionType = "0" | "1" | "2" | "3" | "7" | "8" | "9" | "15" | "17" | "34" | "37";
+/** Allowed Ds_Merchant_TransactionType codes. Types 44, 46 and 48 appear in the live parameter table, but not REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+export type TransactionType =
+  | "0"
+  | "1"
+  | "2"
+  | "3"
+  | "7"
+  | "8"
+  | "9"
+  | "15"
+  | "17"
+  | "34"
+  | "37"
+  | "44"
+  | "46"
+  | "48";
 /** Three-digit ISO-4217 code sent as Ds_Merchant_Currency (manual §4; Parámetros xlsx, hoja Monedas). https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type CurrencyCode = string;
 /** Ds_Merchant_Excep_SCA codes LWV, TRA, MIT, COR, and ATD (manual §9, pp.35–36). https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autenticacion-reforzada-sca-y-normativa-psd2/ */
@@ -107,6 +121,8 @@ export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_AuthorisationCode?: string;
   readonly Ds_Merchant_TransactionDate?: string;
   readonly Ds_Merchant_Identifier?: string;
+  /** Required when refunding a partial confirmation (type 3). https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+  readonly Ds_Merchant_Rts?: string;
   readonly Ds_Merchant_Group?: string;
   /** "Y" requests a DCC offer during iniciaPeticion; the object echoes the selected offer during payment. The workbook types DS_MERCHANT_DCC as JSON for type 0, including the Y/N request form. Manual "Transacciones con DCC", pp.29–31; Parámetros xlsx, hoja DS_MERCHANT_DCC. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/operativa-dcc/ */
   readonly Ds_Merchant_DCC?:
@@ -116,6 +132,8 @@ export interface MerchantParameters extends Partial<CardData> {
   /** Use "true" to request an unauthenticated operation, "false" to disable direct payment, or "moto" to identify a MOTO payment. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/ */
   readonly Ds_Merchant_DirectPayment?: "true" | "false" | "moto";
   readonly Ds_Merchant_PayMethods?: "z" | "p" | "C";
+  /** "S" requests a PayPal shipping address. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-paypal/ */
+  readonly Ds_Merchant_ShippingAddressPyp?: "S" | "N";
   /** Bizum RTP payer number. The library uses Ds_Merchant_* casing for JSON parameters. Bizum guide §4.2.1, pp.14–15. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
   readonly Ds_Merchant_Bizum_MobileNumber?: string;
   /** Uppercase DS_XPAY* spelling follows both wallet guides. Apple Pay guide §3.2.4, p.21; Google Pay guide p.9. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/ */
@@ -130,6 +148,12 @@ export interface MerchantParameters extends Partial<CardData> {
   /** Initial Autenticación de Viajes Online request, type "7", value "S"; absent on follow-up type "0" 3RI-OTA charges. Live parameter table, "Petición inicial de OTA (Marzo 2020)"; absent from workbook. REST manual §9.3, p.39 temporarily withdraws the chapter pending brand specifications. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
   readonly Ds_Merchant_OTA?: "S";
 }
+
+/** Amount-free operation fields for deleting a Redsys card reference (type 44). The live table defines type 44; REST manual v4.0.1 §10, p.49 does not list it. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
+export type MerchantOperationParameters = Omit<
+  MerchantParameters,
+  "Ds_Merchant_Amount" | "Ds_Merchant_Currency"
+>;
 
 // Preserves the 1.x request fields without brands for the deprecated façade. Remove it with the façade.
 /** Legacy unbranded Ds_Merchant_* input fields for the Redsys façade. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
@@ -174,7 +198,7 @@ export function toAmountInCents(value: number): AmountInCents {
 
 /** Convert Ds_Merchant_Amount and Ds_Merchant_SumTotal to wire strings and omit empty Ds_Merchant_MerchantURL. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export function toWireParameters(
-  params: MerchantParameters | LegacyMerchantParameters,
+  params: MerchantParameters | MerchantOperationParameters | LegacyMerchantParameters,
 ): Record<string, unknown> {
   const wire: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(params)) {

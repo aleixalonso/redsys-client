@@ -188,7 +188,7 @@ const result = await client.processMotoPayment({
 
 The client refuses a MOTO call without card data and one that carries `emv3ds`, returning a `malformed-parameters` error before any request is sent.
 
-The client uses the lowercase `"moto"` flag listed in the parameter table. Redsys uses the same flag with transaction type `"1"` for MOTO preauthorisation, which this client does not yet expose. [Redsys MOTO guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/) · [Redsys input and output parameters](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/)
+For a MOTO preauthorisation, call `client.preauthorizeMoto({ order, amount, card })`. After approval, call the ordinary `client.confirm({ order, amount })` for transaction type `"2"`. Confirmation carries no MOTO flag because the parameter table does not allow `Ds_Merchant_DirectPayment` on type 2. Both MOTO methods emit lowercase `"moto"` as the parameter table specifies; the guide's preauthorisation sample inconsistently prints uppercase `"MOTO"`. [Redsys MOTO guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/) · [Redsys input and output parameters](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/)
 
 ## Bizum payments
 
@@ -223,6 +223,32 @@ const result = await client.processPayment({
 For Apple Pay, `data` is the hexadecimal encoding of the `paymentData` object; for Google Pay, it is Base64 encoding of `paymentMethodData` with `origin: "Android"`. The client passes `data` through verbatim. `xpay` also works with `preauthorize` and `createPaymentRequest`.
 
 The parameter workbook, “Parámetros de Entrada” rows 31–33, says `DS_XPAYORIGEN` contains the wallet and `DS_XPAYTYPE` contains `WEB`/`InApp`. The [Apple Pay guide §3.2.4](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-apple-pay/) and [Google Pay guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/) agree on the reverse mapping. This client follows the guides: `origin` sends `DS_XPAYTYPE` (`Apple` or `Google`, normalising `Android` to `Google`), while `type` sends `DS_XPAYORIGEN` (`WEB` or `InApp`). The `xpay` or `google` value in `Ds_Merchant_PayMethods` only forces the hosted redirection screen; it is not part of this client's `PayMethod` type.
+
+## PayPal
+
+Ask the acquiring entity to enable PayPal on the terminal. The cardholder selects PayPal on Redsys' hosted screen. Use `payMethods: "p"`; the PayPal guide and older workbook show lowercase `p`, while the current live workbook prints uppercase `P`. The client follows the guide. Set `shippingAddressPyp: true` to request shipping fields (`Ds_Merchant_ShippingAddressPyp: "S"`); false or absent omits the field.
+
+```ts
+const result = await client.processPayment({
+  order,
+  amount,
+  payMethods: "p",
+  shippingAddressPyp: true,
+});
+if (result.outcome === "authorised") {
+  const {
+    PayPal_PayerId,
+    PayPal_PayerMail,
+    PayPal_Token,
+    PayPal_TransactionId,
+    PayPal_CountryCode,
+    PayPal_PaymentStatus,
+    ShipToName,
+  } = result.parameters;
+}
+```
+
+The six `PayPal_*` fields above are optional signed response fields. Redsys lists `Completed`, `Denied`, `Expired`, `Failed`, `In-Progress`, `Partially-Refunded`, `Pending`, `Refunded`, `Reversed`, and `Voided` for `PayPal_PaymentStatus`; the client also preserves an unknown string from the wire. Optional shipping fields include address, city, state, zip, country and phone for primary and secondary recipients. [Redsys PayPal guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-paypal/)
 
 ## Dynamic Currency Conversion (DCC)
 
@@ -266,7 +292,27 @@ if (first.outcome === "tokenized") {
 }
 ```
 
-`cofType` accepts eight Redsys codes: `"I"` for instalments, `"R"` for recurring, `"H"` for reauthorization, `"E"` for resubmission, `"D"` for delayed, `"M"` for incremental, `"N"` for no show, and `"C"` for other. Redsys-managed tokenisation needs no activation. Receiving `Ds_Card_Number` or `Ds_Card_Last4` requires the acquiring entity to configure card-data return. To share references between merchants, ask the entity to create a merchant grouping and pass its identifier as `cof.group` on `chargeToken`. Redsys documents deactivation with `Ds_Merchant_TransactionType: "44"`; this client does not expose that operation. [Redsys tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/) · [CIT tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/)
+`cofType` accepts eight Redsys codes: `"I"` for instalments, `"R"` for recurring, `"H"` for reauthorization, `"E"` for resubmission, `"D"` for delayed, `"M"` for incremental, `"N"` for no show, and `"C"` for other. Redsys-managed tokenisation needs no activation. Receiving `Ds_Card_Number` or `Ds_Card_Last4` requires the acquiring entity to configure card-data return. To share references between merchants, ask the entity to create a merchant grouping and pass its identifier as `cof.group` on `chargeToken`. [Redsys tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/) · [CIT tokenisation](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/)
+
+## Partial confirmation, refund cancellation and reference deactivation
+
+Use a partial confirmation for type `"48"`; Redsys permits several confirmations up to the preauthorised total. Save the signed response's `rts` to refund that partial confirmation with type `"3"`. To cancel a refund within 48 hours, use type `"46"`. Reference deactivation uses type `"44"` and requires a fresh order id. The deactivation request has no amount or currency, and its result is `deactivated`, `denied`, or `error`.
+
+```ts
+const authorisedAmount = toAmountInCents(100);
+const partialAmount = toAmountInCents(50);
+const refundOrder = parseOrderId("1234567891");
+const freshOrder = parseOrderId("1234567892");
+const storedCardToken = parseCardToken("0123456789ABCDEF"); // Use a reference returned by tokenize.
+const partial = await client.confirmPartial({ order, amount: partialAmount, authorisedAmount });
+if (partial.outcome === "authorised") {
+  await client.refund({ order: refundOrder, amount: partialAmount, rts: partial.parameters.rts });
+}
+const cancelledRefund = await client.cancelRefund({ order: refundOrder, amount: partialAmount });
+const deactivated = await client.deactivateReference({ order: freshOrder, token: storedCardToken });
+```
+
+Types 44, 46 and 48 appear in the [live transaction table](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/) but are absent from REST manual v4.0.1 §10, p.49.
 
 ## MIT payments
 
