@@ -1,10 +1,15 @@
 import { expect, test } from "vitest";
 import { decodeMerchantParameters } from "../merchant/codec";
 import { parseOrderId } from "../merchant/order";
-import { toAmountInCents } from "../merchant/parameters";
+import { type MerchantOperationParameters, toAmountInCents } from "../merchant/parameters";
 import { parseMerchantKey } from "../signature/key";
 import { createSigner } from "../signature/signer";
 import { createPaymentRequest, REDSYS_REST_ENDPOINTS } from "./rest";
+
+type AssertRequest<T extends Parameters<typeof createPaymentRequest>[0]> = T;
+type AmountFreePayment = MerchantOperationParameters & { Ds_Merchant_TransactionType: "0" };
+// @ts-expect-error Type 0 requires an amount and currency.
+type _RejectAmountFreePayment = AssertRequest<AmountFreePayment>;
 
 test("REST request signs exact serialized Ds_MerchantParameters", async () => {
   const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");

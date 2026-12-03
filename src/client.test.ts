@@ -791,8 +791,247 @@ test("authorised response code truth table", () => {
   expect(isAuthorisedResponse("0100", "0")).toBe(false);
   expect(isAuthorisedResponse("900", "3")).toBe(true);
   expect(isAuthorisedResponse("900", "2")).toBe(true);
+  expect(isAuthorisedResponse("0900", "2")).toBe(true);
+  expect(isAuthorisedResponse("0900", "3")).toBe(true);
+  expect(isAuthorisedResponse("0000", "3")).toBe(false);
   expect(isAuthorisedResponse("400", "9")).toBe(true);
+  expect(isAuthorisedResponse("0400", "9")).toBe(true);
+  expect(isAuthorisedResponse("900", "9")).toBe(false);
   expect(isAuthorisedResponse("0000", "9")).toBe(false);
+  expect(isAuthorisedResponse("900", "48")).toBe(true);
+  expect(isAuthorisedResponse("0900", "48")).toBe(true);
+  expect(isAuthorisedResponse("0400", "46")).toBe(true);
+  expect(isAuthorisedResponse("400", "46")).toBe(true);
+  expect(isAuthorisedResponse("0000", "44")).toBe(true);
+  expect(isAuthorisedResponse("0099", "44")).toBe(false);
+});
+
+test("MOTO preauthorisation signs type 1, lowercase flag and card data", async () => {
+  const api = client(
+    fake({ ...responseParameters, Ds_TransactionType: "1" }, 200, (_request, parameters) => {
+      expect(parameters).toMatchObject({
+        Ds_Merchant_TransactionType: "1",
+        Ds_Merchant_DirectPayment: "moto",
+        Ds_Merchant_Pan: input.card.pan,
+        Ds_Merchant_ExpiryDate: input.card.expiryDate,
+        Ds_Merchant_CVV2: input.card.cvv2,
+      });
+    }),
+  );
+  expect(await api.preauthorizeMoto(input)).toMatchObject({ outcome: "authorised" });
+});
+
+test("MOTO preauthorisation validates card and EMV3DS before transport", async () => {
+  const send = vi.fn(fake().send);
+  const api = client({ send });
+  for (const candidate of [
+    { order, amount: input.amount },
+    { ...input, emv3ds: { threeDSInfo: "CardData" as const } },
+  ]) {
+    expect(await api.preauthorizeMoto(candidate)).toMatchObject({
+      outcome: "error",
+      error: { code: "malformed-parameters" },
+    });
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("partial confirmation signs type 48 and accepts the full authorised amount", async () => {
+  const api = client(
+    fake(
+      { ...responseParameters, Ds_Response: "900", Ds_TransactionType: "48", rts: "rts-1" },
+      200,
+      (_request, parameters) => {
+        expect(parameters).toMatchObject({
+          Ds_Merchant_TransactionType: "48",
+          Ds_Merchant_Amount: "100",
+          Ds_Merchant_AuthorisationCode: "auth",
+          Ds_Merchant_TransactionDate: "20261203",
+          Ds_Merchant_MerchantData: "opaque",
+        });
+      },
+    ),
+  );
+  expect(
+    await api.confirmPartial({
+      order,
+      amount: input.amount,
+      authorisedAmount: input.amount,
+      authorisationCode: "auth",
+      transactionDate: "20261203",
+      merchantData: "opaque",
+    }),
+  ).toMatchObject({
+    outcome: "authorised",
+    parameters: { rts: "rts-1" },
+  });
+});
+
+test("partial confirmation rejects an amount above the authorised amount before transport", async () => {
+  const send = vi.fn(fake().send);
+  const result = await client({ send }).confirmPartial({
+    order,
+    amount: toAmountInCents(101),
+    authorisedAmount: input.amount,
+  });
+  expect(result).toMatchObject({
+    outcome: "error",
+    error: {
+      code: "malformed-parameters",
+      message: "Partial confirmation cannot exceed the authorised amount",
+    },
+  });
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("refund cancellation signs type 46 and classifies cancellation codes", async () => {
+  for (const [code, outcome] of [
+    ["0400", "authorised"],
+    ["0190", "denied"],
+  ] as const) {
+    const api = client(
+      fake(
+        { ...responseParameters, Ds_Response: code, Ds_TransactionType: "46" },
+        200,
+        (_request, parameters) => {
+          expect(parameters.Ds_Merchant_TransactionType).toBe("46");
+        },
+      ),
+    );
+    expect(await api.cancelRefund({ order, amount: input.amount })).toMatchObject({ outcome });
+  }
+});
+
+test("RTS appears only on a refund when supplied", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const api = client(
+    fake(responseParameters, 200, (_request, parameters) => seen.push(parameters)),
+  );
+  await api.refund({ order, amount: input.amount, rts: "rts-1" });
+  await api.refund({ order, amount: input.amount });
+  await api.confirm({ order, amount: input.amount, rts: "rts-1" });
+  await api.cancel({ order, amount: input.amount, rts: "rts-1" });
+  await api.cancelRefund({ order, amount: input.amount, rts: "rts-1" });
+  expect(seen[0]?.Ds_Merchant_Rts).toBe("rts-1");
+  for (const parameters of seen.slice(1)) expect(parameters).not.toHaveProperty("Ds_Merchant_Rts");
+});
+
+test("reference deactivation signs amount-free type 44 and classifies signed responses", async () => {
+  const token = parseCardToken("0123456789ABCDEF");
+  for (const [code, outcome] of [
+    ["0000", "deactivated"],
+    ["0190", "denied"],
+  ] as const) {
+    const api = client(
+      fake(
+        {
+          Ds_Order: order,
+          Ds_Response: code,
+          Ds_MerchantCode: "999008881",
+          Ds_TransactionType: "44",
+        },
+        200,
+        (_request, parameters) => {
+          expect(parameters).toMatchObject({
+            Ds_Merchant_TransactionType: "44",
+            Ds_Merchant_Identifier: token,
+          });
+          expect(parameters).not.toHaveProperty("Ds_Merchant_Amount");
+          expect(parameters).not.toHaveProperty("Ds_Merchant_Currency");
+        },
+      ),
+    );
+    expect(await api.deactivateReference({ order, token })).toMatchObject({ outcome });
+  }
+});
+
+test("reference deactivation rejects malformed references without echoing or sending them", async () => {
+  const send = vi.fn(fake().send);
+  const value = "bad-reference";
+  const result = await client({ send }).deactivateReference({
+    order,
+    token: value as ReturnType<typeof parseCardToken>,
+  });
+  expect(result).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
+  if (result.outcome === "error") expect(result.error.message).not.toContain(value);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("PayPal shipping request and response fields pass through the signed flow", async () => {
+  const fields = {
+    PayPal_PayerId: "payer",
+    PayPal_PayerMail: "payer@example.test",
+    PayPal_Token: "paypal-token",
+    PayPal_TransactionId: "transaction",
+    PayPal_CountryCode: "ES",
+    PayPal_PaymentStatus: "Completed",
+    AddressStatus: "Confirmed",
+    ShipToName: "Recipient",
+    ShipToSecondaryName: "Second",
+    ShipToStreet: "Street",
+    ShipToStreet2: "Street 2",
+    ShipToSecondAddr1: "Address 1",
+    ShipToSecondAddr2: "Address 2",
+    ShipToCity: "City",
+    ShipToSecondaryCit: "Other city",
+    ShipToState: "State",
+    ShipToSecondaryState: "Other state",
+    ShipToZip: "12345",
+    ShipToSecondaryZip: "54321",
+    ShipToCountryCode: "ES",
+    ShipToSecondaryCountryCode: "PT",
+    ShipToPhoneNum: "123",
+    ShipToSecondaryPhoneNum: "456",
+  };
+  const seen: Record<string, unknown>[] = [];
+  const api = client(
+    fake({ ...responseParameters, ...fields }, 200, (_request, parameters) =>
+      seen.push(parameters),
+    ),
+  );
+  expect(
+    await api.processPayment({
+      order,
+      amount: input.amount,
+      payMethods: "p",
+      shippingAddressPyp: true,
+    }),
+  ).toMatchObject({ outcome: "authorised", parameters: fields });
+  await api.processPayment({ order, amount: input.amount, payMethods: "p" });
+  await api.processPayment({
+    order,
+    amount: input.amount,
+    payMethods: "p",
+    shippingAddressPyp: false,
+  });
+  expect(seen[0]).toMatchObject({
+    Ds_Merchant_PayMethods: "p",
+    Ds_Merchant_ShippingAddressPyp: "S",
+  });
+  expect(seen[1]).not.toHaveProperty("Ds_Merchant_ShippingAddressPyp");
+  expect(seen[2]).not.toHaveProperty("Ds_Merchant_ShippingAddressPyp");
+});
+
+test("reference deactivation rejects a response with an invalid signature", async () => {
+  const valid = fake({
+    Ds_Order: order,
+    Ds_Response: "0000",
+    Ds_MerchantCode: "999008881",
+    Ds_TransactionType: "44",
+  });
+  const api = client({
+    async send(request) {
+      const response = await valid.send(request);
+      const envelope = JSON.parse(response.body) as Record<string, string>;
+      return { ...response, body: JSON.stringify({ ...envelope, Ds_Signature: "invalid" }) };
+    },
+  });
+  expect(
+    await api.deactivateReference({ order, token: parseCardToken("0123456789ABCDEF") }),
+  ).toMatchObject({
+    outcome: "error",
+    error: { code: "invalid-signature" },
+  });
 });
 
 test("frozen client input and options work for request creation and payment processing", async () => {
