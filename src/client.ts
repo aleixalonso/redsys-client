@@ -203,7 +203,7 @@ export interface PaymentInput {
   readonly payMethods?: PayMethod;
   readonly cof?: CofData;
   readonly dcc?: DccSelection;
-  /** Initial online travel agency authentication only: type "7" and Ds_Merchant_OTA="S". Follow-up charges use type "0" with 3RI-OTA and prior authentication from the initial response. REST manual §9.3, p.39 withdraws the chapter pending brand specifications; confirm acquiring-entity enablement. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+  /** Only honoured by createPaymentRequest for the initial online travel agency authentication (type "7", Ds_Merchant_OTA="S"). Follow-up charges use type "0" with 3RI-OTA and prior authentication from the initial response. REST manual §9.3, p.39 withdraws the chapter pending brand specifications; confirm acquiring-entity enablement. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
   readonly ota?: boolean;
   /** Applies to payments and preauthorisations. `xpay`/`google` in Ds_Merchant_PayMethods only forces the hosted redirection screen and is not part of PayMethod. Apple Pay guide p.6; Google Pay guide p.7. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/ */
   readonly xpay?: XPayData;
@@ -437,7 +437,6 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     Ds_Merchant_DCC: input.dcc
       ? { monedaDCC: input.dcc.currency, importeDCC: input.dcc.amount }
       : undefined,
-    Ds_Merchant_OTA: input.ota ? "S" : undefined,
   });
   const transactionParameters = (
     input: TransactionInput,
@@ -563,6 +562,14 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
   const submitPayment = async (input: PaymentInput, type: "0" | "1"): Promise<PaymentResult> => {
     const threeDsError = validateThreeRi(input.emv3ds);
     if (threeDsError) return { outcome: "error", error: threeDsError };
+    if (input.ota)
+      return {
+        outcome: "error",
+        error: new PaymentError(
+          "malformed-parameters",
+          "OTA applies only to the initial type 7 authentication signed with createPaymentRequest",
+        ),
+      };
     if (input.xpay && !input.xpay.data.trim()) {
       return {
         outcome: "error",
@@ -573,11 +580,17 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
   };
   return {
     createPaymentRequest: (input, override) =>
-      createPaymentRequest(paymentParameters(input, override?.transactionType ?? "0"), {
-        merchantKey: options.merchantKey,
-        version,
-        endpoint: override?.endpoint ?? processEndpoint,
-      }),
+      createPaymentRequest(
+        {
+          ...paymentParameters(input, override?.transactionType ?? "0"),
+          Ds_Merchant_OTA: input.ota ? "S" : undefined,
+        },
+        {
+          merchantKey: options.merchantKey,
+          version,
+          endpoint: override?.endpoint ?? processEndpoint,
+        },
+      ),
     processPayment: (input) => submitPayment(input, "0"),
     processBizum: (input) => {
       if (!/^\+?\d{5,15}$/.test(input.mobileNumber))
@@ -663,6 +676,8 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
           error: new PaymentError("malformed-parameters", "Invalid card reference"),
         };
       }
+      const threeDsError = validateThreeRi(input.emv3ds);
+      if (threeDsError) return { outcome: "error", error: threeDsError };
       return payment({
         ...paymentParameters(
           {

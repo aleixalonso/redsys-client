@@ -524,6 +524,28 @@ test("chargeToken sends reference without card fields and uses payment classific
   ).toMatchObject({ outcome: "denied", responseCode: "0190" });
 });
 
+test("chargeToken rejects 3RI with EMV 3DS 2.1.0 and sends ordinary token payments", async () => {
+  const send = vi.fn(fake().send);
+  const api = client({ send });
+  const payment = {
+    order,
+    amount: input.amount,
+    token: parseCardToken("0123456789ABCDEF0123456789ABCDEF01234567"),
+  };
+  expect(
+    await api.chargeToken({
+      ...payment,
+      emv3ds: { threeDSInfo: "3RI-Recurring", protocolVersion: "2.1.0" },
+    }),
+  ).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
+  expect(send).not.toHaveBeenCalled();
+
+  expect(
+    await api.chargeToken({ ...payment, emv3ds: { threeDSInfo: "AuthenticationData" } }),
+  ).toMatchObject({ outcome: "authorised" });
+  expect(send).toHaveBeenCalledOnce();
+});
+
 test("chargeToken rejects malformed references without sending or echoing them", async () => {
   const send = vi.fn(fake().send);
   const value = "bad-reference";
@@ -667,6 +689,22 @@ test("3RI carries typed prior authentication and ordinary authentication remains
     }),
   ).toMatchObject({ outcome: "authorised" });
   expect(seen).toEqual(["3RI-OTA", "3RI-Recurring", "CardData", "AuthenticationData"]);
+});
+
+test("payment and preauthorisation reject the OTA initial authentication flag before transport", async () => {
+  const send = vi.fn(fake().send);
+  const api = client({ send });
+  for (const submit of [api.processPayment, api.preauthorize]) {
+    expect(await submit({ ...input, ota: true })).toMatchObject({
+      outcome: "error",
+      error: {
+        code: "malformed-parameters",
+        message:
+          "OTA applies only to the initial type 7 authentication signed with createPaymentRequest",
+      },
+    });
+  }
+  expect(send).not.toHaveBeenCalled();
 });
 
 test("OTA initial authentication signs type 7 and the OTA flag", async () => {

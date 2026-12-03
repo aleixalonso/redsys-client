@@ -20,7 +20,7 @@ export interface CardData {
   readonly Ds_Merchant_CVV2: string;
 }
 
-/** AReq requestor authentication indicator: 01 payment, 02 recurring, 03 instalment, 04 add card, 05 maintain card, 06 EMV token ID&V, 07 (from v2.2.0) requestor use. EMV 3DS v2.1.0/v2.2.0, AReq threeDSRequestorAuthenticationInd. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+/** EMV 3DS v2.1.0 accepts 01–06 (`^(0[1-6]|[89][0-9])$`), and v2.2.0 widens the pattern to `^(0[1-7]|[89][0-9])$` without assigning a meaning to 07 in its value table. The codes are 01 payment, 02 recurring, 03 instalment, 04 add card, 05 maintain card, and 06 cardholder verification as part of EMV token ID&V (EMV 3DS v2.1.0/v2.2.0, AReq threeDSRequestorAuthenticationInd). https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type ThreeDSRequestorAuthenticationInd = "01" | "02" | "03" | "04" | "05" | "06" | "07";
 
 /** Prior authentication data for 3RI; methods 01 ACS frictionless, 02 ACS challenge, 03 AVS, 04 other issuer method. EMV 3DS v2.1.0/v2.2.0, AReq threeDSRequestorPriorAuthenticationInfo. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
