@@ -7,7 +7,14 @@
 
 ## What it does
 
-Build, sign, and verify Redsys messages for redirection and REST integrations, and parse REST notifications. `HMAC_SHA512_V2` is the default; choose `HMAC_SHA256_V1` explicitly when needed. The package has no runtime dependencies and uses WebCrypto and `fetch` on browsers, edge runtimes, and Node 22+.
+A typed client for the Redsys payment gateway (TPV virtual), with no runtime dependencies. It builds, signs and verifies Redsys messages and parses the notifications Redsys sends back, for every integration the gateway documents in JavaScript:
+
+- **Integrations**: redirection, REST, inSite, MOTO.
+- **Operations**: authorisation, preauthorisation, confirmation, refund, cancellation, card validation, Bizum, Apple Pay and Google Pay wallets, DCC, CIT and MIT tokenisation, 3RI and OTA.
+- **Authentication**: EMV3DS v2 frictionless and challenge, SCA exemptions.
+- **Notifications**: REST JSON, redirection POST and the SIS SOAP notification, with response construction.
+
+`HMAC_SHA512_V2` is the default; choose `HMAC_SHA256_V1` explicitly when needed. It uses WebCrypto and `fetch`, so it runs on browsers, edge runtimes and Node 22+.
 
 See [current flow coverage](docs/status.md) for supported operations and merchant enablement.
 
