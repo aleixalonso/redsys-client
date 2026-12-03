@@ -1,10 +1,10 @@
 # Roadmap
 
-3.0.0 covers redirection, REST payments, EMV3DS v2, and REST notifications.
+3.0.0 covers redirection, REST payments, EMV3DS v2, and REST notifications. Version 3.4.0 adds Bizum RTP initiation and Apple Pay / Google Pay wallet fields.
 
-The next card should close the notification gaps and add the first requested REST extensions, starting with the smallest public contracts.
+The remaining work focuses on merchant-initiated transactions, 3RI/OTA, and other listed integrations.
 
-Every item below lists its planned public signature so the owner can approve or cut it before implementation. Status describes library support, not what Redsys supports.
+Every item below lists its public or planned signature. Status describes library support, not what Redsys supports.
 
 ## Integration types
 
@@ -29,7 +29,7 @@ Every item below lists its planned public signature so the owner can approve or 
 | Cancellation | Anulación | shipped in 3.0.0 | `client.cancel(input: TransactionInput): Promise<PaymentResult>` |
 | Card validation | Validación de tarjeta (iniciaPeticion) | shipped in 3.0.0 | `client.checkCard(input: CardCheckInput): Promise<CardCheckResult>` |
 | Card authentication | Autenticación de tarjeta (transactionType `17`, PUCE) | later | `client.authenticateCard(input: CardAuthenticationInput): Promise<PaymentResult>` |
-| Bizum | Bizum | later | `client.processBizum(input: BizumInput): Promise<PaymentResult>` (the `payMethods: "z"` field already exists; the dedicated flow does not) |
+| Bizum | Bizum | shipped in 3.4.0 | `client.processBizum(input: BizumInput): Promise<PaymentResult>` |
 
 ## Advanced
 
@@ -44,9 +44,9 @@ Every item below lists its planned public signature so the owner can approve or 
 
 | Capability | Redsys label | Status | Planned signature |
 | --- | --- | --- | --- |
-| Bizum | Bizum | later | see Operations; `payMethods: "z"` is typed today |
-| Apple Pay | Apple Pay | later | `xpay: { origin: "Apple", type: "WEB" \| "InApp", data: string }` on `PaymentInput` (`DS_XPAYDATA`, `DS_XPAYORIGIN`, `DS_XPAYTYPE`) |
-| Google Pay | Google Pay | later | same `xpay` field with `origin: "Android"` |
+| Bizum | Bizum | shipped in 3.4.0 | see Operations; `payMethods: "z"` remains available |
+| Apple Pay | Apple Pay | shipped in 3.4.0 | `xpay: { origin: "Apple", type: "WEB" \| "InApp", data: string }` on `PaymentInput` (`DS_XPAYDATA`, `DS_XPAYORIGEN`, `DS_XPAYTYPE`) |
+| Google Pay | Google Pay | shipped in 3.4.0 | same `xpay` field with `origin: "Android"`, emitted as `DS_XPAYTYPE: "Google"` |
 | PayPal | PayPal | later | `payMethods: "p"` plus the PayPal response fields typed on `PaymentResponseParameters` |
 
 ## SCA / PSD2
@@ -69,11 +69,7 @@ SOAP needs a small XML reader written in-house because the package has zero runt
 
 ## What the next card should contain
 
-1. Add Bizum payments with `client.processBizum(input: BizumInput): Promise<PaymentResult>`, reusing the
-   existing `payMethods: "z"` field and typing the Bizum response parameters.
-2. Add Apple Pay and Google Pay with `xpay: { origin: "Apple" | "Android", type: "WEB" | "InApp", data }` on
-   `PaymentInput` (`Ds_XPAYDATA`, `Ds_XPAYORIGIN`, `DS_XPAYTYPE`).
-3. Add MIT tokenisation as `client.chargeMit(input: MitPaymentInput): Promise<PaymentResult>` with
+1. Add MIT tokenisation as `client.chargeMit(input: MitPaymentInput): Promise<PaymentResult>` with
    `Ds_Merchant_Excep_SCA: "MIT"` plus the COF fields the recurring operations need, after the COF
    specification is reconciled with the parameter workbook.
-4. Add 3RI and OTA with `emv3ds: { threeDSRequestorAuthenticationInd, threeDSRequestorPriorAuthenticationInfo }`.
+2. Add 3RI and OTA with `emv3ds: { threeDSRequestorAuthenticationInd, threeDSRequestorPriorAuthenticationInfo }`.

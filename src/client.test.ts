@@ -116,6 +116,122 @@ test("MOTO sends signed card parameters to the process endpoint and classifies a
   });
 });
 
+test("Bizum signs an RTP request and treats accepted initiation as pending", async () => {
+  const result = await client(
+    fake(
+      { ...responseParameters, Ds_Response: "9998", Ds_RtpResponse: "BIZ00000" },
+      200,
+      (request, parameters) => {
+        expect(request.url).toBe(REDSYS_REST_ENDPOINTS.test.rtp);
+        expect(parameters).toMatchObject({
+          Ds_Merchant_TransactionType: "0",
+          Ds_Merchant_PayMethods: "z",
+          Ds_Merchant_Bizum_MobileNumber: "+34700000000",
+          Ds_Merchant_MerchantURL: "https://merchant.test/notify",
+        });
+      },
+    ),
+  ).processBizum({
+    order,
+    amount: input.amount,
+    mobileNumber: "+34700000000",
+    merchantUrl: "https://merchant.test/notify",
+  });
+  expect(result).toMatchObject({ outcome: "pending", parameters: { Ds_RtpResponse: "BIZ00000" } });
+});
+
+test("wallet payment and preauthorisation send the guide's XPAY mapping", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const api = client(
+    fake(responseParameters, 200, (_request, parameters) => seen.push(parameters)),
+  );
+  await api.processPayment({
+    order,
+    amount: input.amount,
+    xpay: { origin: "Apple", type: "WEB", data: "AB12" },
+  });
+  await api.processPayment({
+    order,
+    amount: input.amount,
+    xpay: { origin: "Android", type: "InApp", data: "YWJj" },
+  });
+  await api.preauthorize({
+    order,
+    amount: input.amount,
+    xpay: { origin: "Apple", type: "InApp", data: "CD34" },
+  });
+  expect(seen).toMatchObject([
+    {
+      Ds_Merchant_TransactionType: "0",
+      DS_XPAYDATA: "AB12",
+      DS_XPAYTYPE: "Apple",
+      DS_XPAYORIGEN: "WEB",
+    },
+    {
+      Ds_Merchant_TransactionType: "0",
+      DS_XPAYDATA: "YWJj",
+      DS_XPAYTYPE: "Google",
+      DS_XPAYORIGEN: "InApp",
+    },
+    {
+      Ds_Merchant_TransactionType: "1",
+      DS_XPAYDATA: "CD34",
+      DS_XPAYTYPE: "Apple",
+      DS_XPAYORIGEN: "InApp",
+    },
+  ]);
+  const request = await api.createPaymentRequest({
+    order,
+    amount: input.amount,
+    xpay: { origin: "Android", type: "WEB", data: "YWJj" },
+  });
+  expect(decodeMerchantParameters(request.body.Ds_MerchantParameters)).toMatchObject({
+    ok: true,
+    value: { DS_XPAYDATA: "YWJj", DS_XPAYTYPE: "Google", DS_XPAYORIGEN: "WEB" },
+  });
+});
+
+test.each(["processPayment", "preauthorize"] as const)(
+  "%s rejects blank wallet data without using the transport",
+  async (operation) => {
+    const send = vi.fn(fake().send);
+    const result = await client({ send })[operation]({
+      order,
+      amount: input.amount,
+      xpay: { origin: "Apple", type: "WEB", data: "  " },
+    });
+    expect(result).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
+test("Bizum classifies signed RTP denial and missing response code", async () => {
+  const bizum = { order, amount: input.amount, mobileNumber: "+34700000000" };
+  expect(
+    await client(fake({ ...responseParameters, Ds_RtpResponse: "BIZ00009" })).processBizum(bizum),
+  ).toMatchObject({ outcome: "denied", responseCode: "BIZ00009" });
+  expect(await client(fake(responseParameters)).processBizum(bizum)).toMatchObject({
+    outcome: "error",
+    error: { code: "invalid-response" },
+  });
+});
+
+test.each([undefined, "", "347 000 000", "1234", "+1234567890123456"])(
+  "Bizum rejects malformed mobile numbers before transport",
+  async (mobileNumber) => {
+    const send = vi.fn(fake().send);
+    const result = await client({ send }).processBizum({
+      order,
+      amount: input.amount,
+      mobileNumber: mobileNumber as string,
+    });
+    expect(result).toMatchObject({ outcome: "error", error: { code: "malformed-parameters" } });
+    if (result.outcome === "error" && mobileNumber)
+      expect(result.error.message).not.toContain(mobileNumber);
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
 test.each([
   ["missing card", { order, amount: input.amount }],
   ["supplied EMV3DS", { ...input, emv3ds: { threeDSInfo: "CardData" as const } }],

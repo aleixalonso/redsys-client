@@ -8,15 +8,17 @@ import type {
   SignatureVersion,
 } from "../signature/types";
 
-/** Redsys REST production and sandbox endpoints for Ds_* JSON requests. Manual §3, pp.11–13; §6.5.1, pp.23–24; §12, pp.44–47. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
+/** Redsys REST production and sandbox endpoints for Ds_* JSON requests, including Bizum RTP. Manual §3, pp.11–13; §6.5.1, pp.23–24; §12, pp.44–47; Bizum guide §4.2, pp.14–15. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
 export const REDSYS_REST_ENDPOINTS = {
   production: {
     initiate: "https://sis.redsys.es/sis/rest/iniciaPeticionREST",
     process: "https://sis.redsys.es/sis/rest/trataPeticionREST",
+    rtp: "https://sis.redsys.es/sis/rest/RTP/trataPeticionREST",
   },
   test: {
     initiate: "https://sis-t.redsys.es:25443/sis/rest/iniciaPeticionREST",
     process: "https://sis-t.redsys.es:25443/sis/rest/trataPeticionREST",
+    rtp: "https://sis-t.redsys.es:25443/sis/rest/RTP/trataPeticionREST",
   },
 } as const;
 

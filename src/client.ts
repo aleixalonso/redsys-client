@@ -38,6 +38,8 @@ export interface RedsysClientOptions {
   readonly environment?: "test" | "production";
   readonly endpoint?: string;
   readonly initiateEndpoint?: string;
+  /** RTP endpoint override. Bizum guide §4.2, pp.14–15. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+  readonly rtpEndpoint?: string;
   readonly signatureVersion?: SignatureVersion;
   readonly transport?: HttpTransport;
   readonly timeoutMs?: number;
@@ -54,6 +56,38 @@ export interface CardData {
 
 /** Payment method codes sent as Ds_Merchant_PayMethods. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type PayMethod = "z" | "p" | "C";
+
+/** Bizum permits only TRA and LWV exemptions. Bizum guide §7.2, pp.28–29. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+export type BizumScaExemption = "TRA" | "LWV";
+
+/**
+ * Wallet data for payment or preauthorisation. `origin` names the wallet: Apple emits DS_XPAYTYPE="Apple";
+ * Android emits DS_XPAYTYPE="Google". `type` emits DS_XPAYORIGEN. `data` passes through verbatim:
+ * hexadecimal Apple paymentData or Base64 Google paymentMethodData. Merchant-decrypted
+ * DS_XPAYDECODEDDATA is outside this flow. Workbook "Parámetros de Entrada" rows 31–33 reverse
+ * the TYPE/ORIGEN labels; the Apple Pay and Google Pay guides agree on the mapping used here.
+ * Apple Pay guide §3.2.4, p.21; Google Pay guide p.9.
+ * https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/
+ */
+export interface XPayData {
+  readonly origin: "Apple" | "Android";
+  readonly type: "WEB" | "InApp";
+  readonly data: string;
+}
+
+/** RTP authorisation input. Bizum guide §4.2.1, pp.14–15. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+export interface BizumInput {
+  readonly order: OrderId;
+  readonly amount: AmountInCents;
+  readonly currency?: CurrencyCode;
+  readonly mobileNumber: string;
+  readonly merchantUrl?: string;
+  readonly description?: string;
+  readonly merchantData?: string;
+  readonly titular?: string;
+  readonly consumerLanguage?: string;
+  readonly excepSca?: BizumScaExemption;
+}
 
 /** Credential-on-file fields sent as Ds_Merchant_Cof_*. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/ */
 export interface CofData {
@@ -151,6 +185,8 @@ export interface PaymentInput {
   readonly payMethods?: PayMethod;
   readonly cof?: CofData;
   readonly dcc?: DccSelection;
+  /** Applies to payments and preauthorisations. `xpay`/`google` in Ds_Merchant_PayMethods only forces the hosted redirection screen and is not part of PayMethod. Apple Pay guide p.6; Google Pay guide p.7. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/ */
+  readonly xpay?: XPayData;
 }
 
 /** English input for confirmation, refund or cancellation Ds_Merchant_* fields. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/devolver-o-anular-un-pago/ */
@@ -198,6 +234,16 @@ export interface PaymentResponseParameters {
   readonly Ds_ExchangeRate_DCC?: string;
   readonly Ds_ExchangeRateBCE_DCC?: string;
   readonly Ds_PercentageOverBCE_DCC?: string;
+  /** Bizum RTP fields. Bizum guide §4.1.2, pp.12–13; §4.2.2, pp.15–17; §9, pp.32–39. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+  readonly Ds_RtpStatus?: string;
+  readonly Ds_RtpResponse?: string;
+  readonly Ds_RtpDescription?: string;
+  readonly Ds_Bizum_CuentaTruncada?: string;
+  readonly Ds_Bizum_MobileNumber?: string;
+  readonly Ds_Bizum_IdOper?: string;
+  readonly Ds_ProcessedPayMethod?: string;
+  readonly Ds_RtpBackupHtml?: string;
+  readonly Ds_RtpBackupTemplate?: string;
   readonly [field: string]: unknown;
 }
 
@@ -212,6 +258,12 @@ export type PaymentResult =
       readonly outcome: "denied";
       readonly version: SignatureVersion;
       readonly responseCode: string;
+      readonly parameters: PaymentResponseParameters;
+    }
+  /** Emitted only by processBizum: RTP initiation was accepted; the payment result arrives by notification. Bizum guide §4.2.2, pp.15–17. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+  | {
+      readonly outcome: "pending";
+      readonly version: SignatureVersion;
       readonly parameters: PaymentResponseParameters;
     }
   | {
@@ -239,11 +291,24 @@ export type CardCheckResult =
 
 /** REST operations mapped to Ds_Merchant_TransactionType 0, 1, 2, 3, 9 and iniciaPeticion. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export interface RedsysClient {
+  /** Signs the supplied payment fields without validating the wallet payload. */
   createPaymentRequest(
     input: PaymentInput,
     options?: { endpoint?: string },
   ): Promise<PaymentRequest>;
   processPayment(input: PaymentInput): Promise<PaymentResult>;
+  /**
+   * Start Bizum Request to Pay (RTP). The acquiring entity must enable Bizum and the cardholder's bank must support RTP.
+   * An accepted request is pending. Redsys delivers the payment outcome by notification.
+   * For `outcome: "denied"` with `responseCode: "BIZ00233"`, use the `Ds_RtpBackupHtml` or
+   * `Ds_RtpBackupTemplate` fields in `parameters` to continue with the mandatory TPV-managed
+   * authentication backup before deciding the final payment outcome.
+   * This method always sends transaction type "0". The double flow
+   * using type "7" authentication and type "8" authorisation is outside this client method.
+   * Bizum guide §2.2.1, p.9; §4, p.11; §4.2, pp.14–17; §9, pp.32–39.
+   * https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/
+   */
+  processBizum(input: BizumInput): Promise<PaymentResult>;
   /** Request a Redsys-managed CIT reference during a card payment. CIT requires SCA under PSD2; card-data return needs acquiring-entity configuration. Manual "Petición de Tokenización (Pago por Referencia-Pago 1-Clic)", pp.49–50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
   tokenize(input: TokenizationInput): Promise<TokenizationResult>;
   /** Charge a validated card reference; grouped merchants require acquiring-entity setup. Manual "Petición de pago con Tokenización", p.50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
@@ -282,11 +347,32 @@ function asError(cause: unknown): PaymentError {
     : new TransportError("transport", "Redsys request failed", { cause });
 }
 
+/** Classify a verified RTP initiation, never a final payment outcome. Bizum guide §4.2.2, pp.15–17. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+function classifyBizum(response: {
+  version: SignatureVersion;
+  parameters: PaymentResponseParameters;
+}): PaymentResult {
+  const code = response.parameters.Ds_RtpResponse;
+  if (typeof code !== "string" || !/^BIZ\d{5}$/.test(code))
+    return {
+      outcome: "error",
+      error: new InvalidResponseError("Missing or invalid Ds_RtpResponse"),
+    };
+  if (code === "BIZ00000") return { outcome: "pending", ...response };
+  return {
+    outcome: "denied",
+    version: response.version,
+    responseCode: code,
+    parameters: response.parameters,
+  };
+}
+
 /** Create a client for signed Redsys REST operations. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-rest/ */
 export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
   const endpoints = REDSYS_REST_ENDPOINTS[options.environment ?? "production"];
   const processEndpoint = options.endpoint ?? endpoints.process;
   const initiateEndpoint = options.initiateEndpoint ?? endpoints.initiate;
+  const rtpEndpoint = options.rtpEndpoint ?? endpoints.rtp;
   const version = options.signatureVersion ?? DEFAULT_SIGNATURE_VERSION;
   const transport = options.transport ?? createFetchTransport({ timeoutMs: options.timeoutMs });
   const base = (
@@ -320,6 +406,9 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     Ds_Merchant_EMV3DS: input.emv3ds,
     Ds_Merchant_Excep_SCA: input.excepSca,
     Ds_Merchant_PayMethods: input.payMethods,
+    DS_XPAYDATA: input.xpay?.data,
+    DS_XPAYORIGEN: input.xpay?.type,
+    DS_XPAYTYPE: input.xpay ? (input.xpay.origin === "Android" ? "Google" : "Apple") : undefined,
     Ds_Merchant_Cof_Ini: input.cof?.ini,
     Ds_Merchant_Cof_Txnid: input.cof?.txnid,
     Ds_Merchant_Cof_Type: input.cof?.type,
@@ -393,9 +482,13 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
       throw new ResponseSignatureError();
     return { version: receivedVersion, value: decoded.value };
   };
-  const payment = async (parameters: MerchantParameters): Promise<PaymentResult> => {
+  const payment = async (
+    parameters: MerchantParameters,
+    endpoint = processEndpoint,
+    bizum = false,
+  ): Promise<PaymentResult> => {
     try {
-      const response = await send(parameters, processEndpoint);
+      const response = await send(parameters, endpoint);
       const value = response.value;
       for (const key of ["Ds_Response", "Ds_Amount", "Ds_Currency", "Ds_MerchantCode"])
         field(value, key);
@@ -403,6 +496,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         ...value,
         Ds_Order: parseOrderId(field(value, "Ds_Order")),
       } as PaymentResponseParameters;
+      if (bizum) return classifyBizum({ version: response.version, parameters: decoded });
       const emv = value.Ds_EMV3DS;
       if (
         record(emv) &&
@@ -443,6 +537,15 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
       };
     }
   };
+  const submitPayment = async (input: PaymentInput, type: "0" | "1"): Promise<PaymentResult> => {
+    if (input.xpay && !input.xpay.data.trim()) {
+      return {
+        outcome: "error",
+        error: new PaymentError("malformed-parameters", "Wallet data is required"),
+      };
+    }
+    return payment(paymentParameters(input, type));
+  };
   return {
     createPaymentRequest: (input, override) =>
       createPaymentRequest(paymentParameters(input, "0"), {
@@ -450,7 +553,32 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         version,
         endpoint: override?.endpoint ?? processEndpoint,
       }),
-    processPayment: (input) => payment(paymentParameters(input, "0")),
+    processPayment: (input) => submitPayment(input, "0"),
+    processBizum: (input) => {
+      if (!/^\+?\d{5,15}$/.test(input.mobileNumber))
+        return Promise.resolve({
+          outcome: "error",
+          error: new PaymentError(
+            "malformed-parameters",
+            "Bizum requires a mobile number with country prefix",
+          ),
+        });
+      return payment(
+        {
+          ...base(input.order, input.amount, "0", input.currency),
+          Ds_Merchant_PayMethods: "z",
+          Ds_Merchant_Bizum_MobileNumber: input.mobileNumber,
+          Ds_Merchant_MerchantURL: input.merchantUrl ?? options.merchantUrl,
+          Ds_Merchant_ProductDescription: input.description,
+          Ds_Merchant_MerchantData: input.merchantData,
+          Ds_Merchant_Titular: input.titular,
+          Ds_Merchant_ConsumerLanguage: input.consumerLanguage,
+          Ds_Merchant_Excep_SCA: input.excepSca,
+        },
+        rtpEndpoint,
+        true,
+      );
+    },
     async tokenize(input) {
       if (!input.card)
         return {
@@ -463,6 +591,11 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         Ds_Merchant_Cof_Ini: "S",
         Ds_Merchant_Cof_Type: input.cofType,
       });
+      if (result.outcome === "pending")
+        return {
+          outcome: "error",
+          error: new InvalidResponseError("Unexpected pending payment response"),
+        };
       if (result.outcome !== "authorised") return result;
       try {
         const reference = result.parameters.Ds_Merchant_Identifier;
@@ -545,7 +678,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
       }
       return payment({ ...paymentParameters(input, "0"), Ds_Merchant_DirectPayment: "moto" });
     },
-    preauthorize: (input) => payment(paymentParameters(input, "1")),
+    preauthorize: (input) => submitPayment(input, "1"),
     confirm: (input) => payment(transactionParameters(input, "2")),
     refund: (input) => payment(transactionParameters(input, "3")),
     cancel: (input) => payment(transactionParameters(input, "9")),

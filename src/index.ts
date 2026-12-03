@@ -1,4 +1,6 @@
 export type {
+  BizumInput,
+  BizumScaExemption,
   CardCheckInput,
   CardCheckResult,
   CardData,
@@ -16,6 +18,7 @@ export type {
   TokenizationResult,
   TokenPaymentInput,
   TransactionInput,
+  XPayData,
 } from "./client";
 export { createRedsysClient } from "./client";
 export {

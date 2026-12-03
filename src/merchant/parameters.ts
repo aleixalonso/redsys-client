@@ -89,6 +89,12 @@ export interface MerchantParameters extends Partial<CardData> {
   /** Use "true" to request an unauthenticated operation, "false" to disable direct payment, or "moto" to identify a MOTO payment. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-moto/ */
   readonly Ds_Merchant_DirectPayment?: "true" | "false" | "moto";
   readonly Ds_Merchant_PayMethods?: "z" | "p" | "C";
+  /** Bizum RTP payer number. The library uses Ds_Merchant_* casing for JSON parameters. Bizum guide §4.2.1, pp.14–15. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+  readonly Ds_Merchant_Bizum_MobileNumber?: string;
+  /** Uppercase DS_XPAY* spelling follows both wallet guides. Apple Pay guide §3.2.4, p.21; Google Pay guide p.9. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/ */
+  readonly DS_XPAYDATA?: string;
+  readonly DS_XPAYORIGEN?: "WEB" | "InApp";
+  readonly DS_XPAYTYPE?: "Apple" | "Google";
   readonly Ds_Merchant_Excep_SCA?: ScaExemption;
   readonly Ds_Merchant_Cof_Ini?: "S" | "N";
   readonly Ds_Merchant_Cof_Txnid?: string;
