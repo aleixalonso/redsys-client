@@ -21,6 +21,7 @@ export type InSitePaymentInput = Omit<PaymentInput, "card"> & { readonly idOper:
  * for 30 minutes. For the §10.1.1 card-data step, set
  * endpoint: REDSYS_REST_ENDPOINTS[environment].initiate and
  * emv3ds: { threeDSInfo: "CardData" }.
+ * `endpoint` (or `initiateEndpoint`) wins over `environment`; `environment` defaults to `"production"`.
  * Manual Integración inSite §8.1, pp.21–22; §10.1.1, p.24. https://pagosonline.redsys.es/download/1751
  * https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-tipos-de-integracion/desarrolladores-insite/
  */

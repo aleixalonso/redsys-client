@@ -97,7 +97,7 @@ export type {
 export { createFetchTransport } from "./transport/http";
 export type { InSitePaymentInput } from "./transport/insite";
 export { createInSiteRequest } from "./transport/insite";
-export type { RedirectRequest } from "./transport/redirect";
+export type { RedirectOptions, RedirectRequest } from "./transport/redirect";
 export { createRedirectRequest, REDSYS_ENDPOINTS } from "./transport/redirect";
 export type { PaymentRequest, SignedMerchantRequest } from "./transport/rest";
 export { createPaymentRequest, REDSYS_REST_ENDPOINTS } from "./transport/rest";
