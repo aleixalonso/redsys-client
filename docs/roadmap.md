@@ -1,8 +1,8 @@
 # Roadmap
 
-3.0.0 covers redirection, REST payments, EMV3DS v2, and REST notifications. Version 3.4.0 adds Bizum RTP initiation and Apple Pay / Google Pay wallet fields.
+3.0.0 covers redirection, REST payments, EMV3DS v2, and REST notifications. Version 3.4.0 adds Bizum RTP initiation and Apple Pay / Google Pay wallet fields. Version 3.5.0 adds MIT payments, 3RI fields, and the OTA flag.
 
-The remaining work focuses on merchant-initiated transactions, 3RI/OTA, and other listed integrations.
+The remaining work focuses on the integrations and operations marked `later` below.
 
 Every item below lists its public or planned signature. Status describes library support, not what Redsys supports.
 
@@ -37,8 +37,8 @@ Every item below lists its public or planned signature. Status describes library
 | --- | --- | --- | --- |
 | DCC | DCC | shipped in 3.3.0 | `checkCard({ ..., dcc: true })` returning `dcc?: DccInfo`, and `processPayment({ ..., dcc: { currency, amount } })` |
 | CIT tokenisation | Tokenización CIT | shipped in 3.3.0 | `client.tokenize(input: TokenizationInput): Promise<TokenizationResult>` and `client.chargeToken(input: TokenPaymentInput): Promise<PaymentResult>` |
-| MIT tokenisation | Tokenización MIT | later | `client.chargeMit(input: MitPaymentInput): Promise<PaymentResult>` with `Ds_Merchant_Excep_SCA: "MIT"` plus the COF fields |
-| 3RI / OTA | 3RI / OTA | later | `emv3ds: { threeDSRequestorAuthenticationInd, threeDSRequestorPriorAuthenticationInfo }` |
+| MIT tokenisation | Tokenización MIT | shipped in 3.5.0 | `client.chargeMit(input: MitPaymentInput): Promise<PaymentResult>` with the MIT exemption, direct payment, and COF fields |
+| 3RI / OTA | 3RI / OTA | shipped in 3.5.0 | `PaymentInput.emv3ds` 3RI fields; `ota?: boolean`; `createPaymentRequest(input, { transactionType: "7" })` |
 
 ## Other payment methods
 
@@ -55,7 +55,7 @@ Every item below lists its public or planned signature. Status describes library
 | --- | --- | --- | --- |
 | Exemptions | Exenciones | shipped in 3.0.0 | `excepSca?: "LWV" \| "TRA" \| "MIT" \| "COR" \| "ATD"` |
 | 3DS v2 frictionless / challenge | 3DS v2 frictionless / challenge | shipped in 3.0.0 | `PaymentResult` `authorised` / `challengeRequired` |
-| MIT notification and recurring billing | MIT notification and recurring billing | later | see Tokenización MIT |
+| MIT notification and recurring billing | MIT notification and recurring billing | shipped in 3.5.0 | `client.chargeMit(input: MitPaymentInput): Promise<PaymentResult>`; verify signed notifications with `parseRestNotification` |
 
 ## Notifications
 
@@ -67,9 +67,6 @@ Every item below lists its public or planned signature. Status describes library
 
 SOAP needs a small XML reader written in-house because the package has zero runtime dependencies.
 
-## What the next card should contain
+## What remains
 
-1. Add MIT tokenisation as `client.chargeMit(input: MitPaymentInput): Promise<PaymentResult>` with
-   `Ds_Merchant_Excep_SCA: "MIT"` plus the COF fields the recurring operations need, after the COF
-   specification is reconciled with the parameter workbook.
-2. Add 3RI and OTA with `emv3ds: { threeDSRequestorAuthenticationInd, threeDSRequestorPriorAuthenticationInfo }`.
+The rows still marked `later` are inApp, PayGold, card authentication (PUCE), PayPal, MOTO preauthorisation, partial confirmation, refund cancellation, and reference deactivation. The last four are described by Redsys but have no dedicated roadmap row yet.
