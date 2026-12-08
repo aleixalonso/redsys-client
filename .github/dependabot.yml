@@ -19,3 +19,8 @@ updates:
       all-dependencies:
         patterns:
           - "*"
+        # Majors travel on their own PR with their own CI; only patches and
+        # minors stay grouped so the weekly sweep stays cheap.
+        update-types:
+          - "minor"
+          - "patch"
