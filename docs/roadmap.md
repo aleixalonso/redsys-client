@@ -25,12 +25,13 @@ Every item below lists its public or planned signature. Status describes library
 | Authorisation | Autorización | shipped in 3.0.0 | `client.processPayment(input: PaymentInput): Promise<PaymentResult>` |
 | Preauthorisation | Preautorización | shipped in 3.0.0 | `client.preauthorize(input: PaymentInput): Promise<PaymentResult>` |
 | Confirmation | Confirmación | shipped in 3.0.0 | `client.confirm(input: TransactionInput): Promise<PaymentResult>` |
+| Authentication confirmation | Confirmación Autenticación (type 8) | shipped in 3.8.0 | `client.confirmAuthentication(input: TransactionInput): Promise<PaymentResult>` |
 | Partial confirmation | Confirmación Parcial de Preautorización | shipped in 3.6.0 | `client.confirmPartial(input: PartialConfirmationInput): Promise<PaymentResult>` |
 | Refund | Devolución | shipped in 3.0.0 | `client.refund(input: TransactionInput): Promise<PaymentResult>` |
 | Cancellation | Anulación | shipped in 3.0.0 | `client.cancel(input: TransactionInput): Promise<PaymentResult>` |
 | Refund cancellation | Anulación de devolución | shipped in 3.6.0 | `client.cancelRefund(input: TransactionInput): Promise<PaymentResult>` |
-| Payment cancellation | Anulación de autorización (type 45) | later | dedicated type-45 method |
-| Authentication-confirmation cancellation | Anulación de confirmación de autenticación (type 47) | later | dedicated type-47 method |
+| Payment cancellation | Anulación de autorización (type 45) | shipped in 3.8.0 | `client.cancelPayment(input: TransactionInput): Promise<PaymentResult>` |
+| Authentication-confirmation cancellation | Anulación de confirmación de autenticación (type 47) | shipped in 3.8.0 | `client.cancelAuthenticationConfirmation(input: TransactionInput): Promise<PaymentResult>` |
 | Card validation | Validación de tarjeta (iniciaPeticion) | shipped in 3.0.0 | `client.checkCard(input: CardCheckInput): Promise<CardCheckResult>` |
 | Card authentication | Autenticación de tarjeta (transactionType `17`, PUCE) | later | `client.authenticateCard(input: CardAuthenticationInput): Promise<PaymentResult>` |
 | Bizum | Bizum | shipped in 3.4.0 | `client.processBizum(input: BizumInput): Promise<PaymentResult>` |
@@ -74,4 +75,4 @@ SOAP needs a small XML reader written in-house because the package has zero runt
 
 ## What remains
 
-The rows still marked `later` are inApp, PayGold, card authentication (PUCE), payment cancellation (type 45), and authentication-confirmation cancellation (type 47). The live transaction table defines types 44, 46 and 48 shipped in 3.6.0; REST manual v4.0.1 §10, p.49 omits them.
+The rows still marked `later` are inApp, PayGold and card authentication (PUCE). The live transaction table defines types 44, 46 and 48 (shipped in 3.6.0) and types 45 and 47 (shipped in 3.8.0); REST manual v4.0.1 §10, p.49 omits them all.
