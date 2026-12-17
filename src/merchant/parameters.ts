@@ -4,7 +4,7 @@ import type { OrderId } from "./order";
 declare const centsBrand: unique symbol;
 /** Branded cents serialised as Ds_Merchant_Amount. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type AmountInCents = number & { readonly [centsBrand]: true };
-/** Allowed Ds_Merchant_TransactionType codes. Types 44, 46 and 48 appear in the live parameter table, but not REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+/** Allowed Ds_Merchant_TransactionType codes. Types 44, 45, 46, 47 and 48 appear in the live parameter table, but not REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type TransactionType =
   | "0"
   | "1"
@@ -18,7 +18,9 @@ export type TransactionType =
   | "34"
   | "37"
   | "44"
+  | "45"
   | "46"
+  | "47"
   | "48";
 /** Three-digit ISO-4217 code sent as Ds_Merchant_Currency (manual §4; Parámetros xlsx, hoja Monedas). https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type CurrencyCode = string;

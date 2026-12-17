@@ -444,6 +444,12 @@ export interface RedsysClient {
   cancel(input: TransactionInput): Promise<PaymentResult>;
   /** Cancel a refund within Redsys' 48-hour window, type 46. Type 46 is in the live table but absent from REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/funcionalidades-anulaciones.html */
   cancelRefund(input: TransactionInput): Promise<PaymentResult>;
+  /** Cancel a payment within Redsys' 48-hour window, type 45, using the original sale's order id. Cards answer 400/0400; a Bizum payment processed as a refund answers 900/0900 (Bizum guide RS.TE.CEL.MAN.0033 v2.6 §6.2, p.21). Type 45 is in the live table but absent from REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/devolver-o-anular-un-pago/ */
+  cancelPayment(input: TransactionInput): Promise<PaymentResult>;
+  /** Cancel an authentication confirmation within Redsys' 48-hour window, type 47, using the same order number and terminal as the confirmation. The operative page examples cover only type 45; the live parameter table lists 47 among REST operations requiring DS_MERCHANT_AMOUNT and DS_MERCHANT_CURRENCY, so send the original confirmation's amount and currency. Type 47 is in the live table but absent from REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/devolver-o-anular-un-pago/ */
+  cancelAuthenticationConfirmation(input: TransactionInput): Promise<PaymentResult>;
+  /** Confirm a type 7 card authentication (card validation), type 8, with the same order. The amount may be the same or lower and the confirmation is valid for up to 90 days (live table, "Confirmación Autenticación"). The type 7 request must carry the original amount for a later confirmation. The live response table groups confirmations under 900/0900; Redsys publishes no type-8 response example. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+  confirmAuthentication(input: TransactionInput): Promise<PaymentResult>;
   /** Deactivate a Redsys card reference, type 44, using a fresh order id; repeated ids are rejected. The request has no amount or currency. Type 44 is in the live table but absent from REST manual v4.0.1 §10, p.49. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
   deactivateReference(input: ReferenceDeactivationInput): Promise<ReferenceDeactivationResult>;
   checkCard(input: CardCheckInput): Promise<CardCheckResult>;
@@ -852,6 +858,9 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
     refund: (input) => payment(transactionParameters(input, "3")),
     cancel: (input) => payment(transactionParameters(input, "9")),
     cancelRefund: (input) => payment(transactionParameters(input, "46")),
+    cancelPayment: (input) => payment(transactionParameters(input, "45")),
+    cancelAuthenticationConfirmation: (input) => payment(transactionParameters(input, "47")),
+    confirmAuthentication: (input) => payment(transactionParameters(input, "8")),
     async deactivateReference(input) {
       let token: CardToken;
       try {

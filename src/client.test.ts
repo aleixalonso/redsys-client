@@ -66,7 +66,10 @@ function fake(
         body: JSON.stringify({
           Ds_SignatureVersion: "HMAC_SHA512_V2",
           Ds_MerchantParameters: encoded,
-          Ds_Signature: await createSigner("HMAC_SHA512_V2", merchantKey).sign(encoded, order),
+          Ds_Signature: await createSigner("HMAC_SHA512_V2", merchantKey).sign(
+            encoded,
+            value.Ds_Order as typeof order,
+          ),
         }),
       };
     },
@@ -798,6 +801,18 @@ test("authorised response code truth table", () => {
   expect(isAuthorisedResponse("0400", "9")).toBe(true);
   expect(isAuthorisedResponse("900", "9")).toBe(false);
   expect(isAuthorisedResponse("0000", "9")).toBe(false);
+  expect(isAuthorisedResponse("900", "8")).toBe(true);
+  expect(isAuthorisedResponse("0900", "8")).toBe(true);
+  expect(isAuthorisedResponse("0000", "8")).toBe(false);
+  expect(isAuthorisedResponse("400", "45")).toBe(true);
+  expect(isAuthorisedResponse("0400", "45")).toBe(true);
+  expect(isAuthorisedResponse("900", "45")).toBe(true);
+  expect(isAuthorisedResponse("0900", "45")).toBe(true);
+  expect(isAuthorisedResponse("0000", "45")).toBe(false);
+  expect(isAuthorisedResponse("400", "47")).toBe(true);
+  expect(isAuthorisedResponse("0400", "47")).toBe(true);
+  expect(isAuthorisedResponse("900", "47")).toBe(false);
+  expect(isAuthorisedResponse("0000", "47")).toBe(false);
   expect(isAuthorisedResponse("900", "48")).toBe(true);
   expect(isAuthorisedResponse("0900", "48")).toBe(true);
   expect(isAuthorisedResponse("0400", "46")).toBe(true);
@@ -902,6 +917,108 @@ test("refund cancellation signs type 46 and classifies cancellation codes", asyn
   }
 });
 
+test("payment cancellation signs and classifies the Redsys card example", async () => {
+  // Redsys operative page, fetched 2026-12-17: https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/devolver-o-anular-un-pago/
+  const saleOrder = parseOrderId("7230");
+  const api = createRedsysClient({
+    merchantKey,
+    merchantCode: "999008881",
+    terminal: "249",
+    environment: "test",
+    transport: fake(
+      {
+        Ds_Order: saleOrder,
+        Ds_Response: "0400",
+        Ds_Amount: "2000",
+        Ds_Currency: "978",
+        Ds_MerchantCode: "999008881",
+        Ds_Terminal: "249",
+        Ds_TransactionType: "45",
+        Ds_AuthorisationCode: "103858",
+        Ds_ProcessedPayMethod: "78",
+      },
+      200,
+      (_request, parameters) => {
+        expect(parameters).toMatchObject({
+          Ds_Merchant_TransactionType: "45",
+          Ds_Merchant_Order: saleOrder,
+          Ds_Merchant_Amount: "2000",
+          Ds_Merchant_Currency: "978",
+        });
+      },
+    ),
+  });
+  expect(
+    await api.cancelPayment({ order: saleOrder, amount: toAmountInCents(2000), currency: "978" }),
+  ).toMatchObject({ outcome: "authorised" });
+});
+
+test("Bizum-processed payment cancellation accepts refund code and denies other codes", async () => {
+  // Bizum guide RS.TE.CEL.MAN.0033 v2.6 §6.2, p.21.
+  for (const [code, outcome] of [
+    ["0900", "authorised"],
+    ["0190", "denied"],
+  ] as const) {
+    const api = client(
+      fake({ ...responseParameters, Ds_Response: code, Ds_TransactionType: "45" }),
+    );
+    expect(await api.cancelPayment({ order, amount: input.amount })).toMatchObject({ outcome });
+  }
+});
+
+test("authentication-confirmation cancellation signs type 47 and classifies responses", async () => {
+  // The operative page has no type-47 example; amount and currency follow the live parameter table.
+  for (const [code, outcome] of [
+    ["0400", "authorised"],
+    ["400", "authorised"],
+    ["0190", "denied"],
+  ] as const) {
+    const api = client(
+      fake(
+        { ...responseParameters, Ds_Response: code, Ds_TransactionType: "47" },
+        200,
+        (_request, parameters) => {
+          expect(parameters).toMatchObject({
+            Ds_Merchant_TransactionType: "47",
+            Ds_Merchant_Order: order,
+            Ds_Merchant_Amount: "100",
+            Ds_Merchant_Currency: "978",
+          });
+        },
+      ),
+    );
+    expect(
+      await api.cancelAuthenticationConfirmation({ order, amount: input.amount }),
+    ).toMatchObject({ outcome });
+  }
+});
+
+test("authentication confirmation signs type 8 and classifies responses", async () => {
+  for (const [code, outcome] of [
+    ["0900", "authorised"],
+    ["900", "authorised"],
+    ["0190", "denied"],
+  ] as const) {
+    const api = client(
+      fake(
+        { ...responseParameters, Ds_Response: code, Ds_TransactionType: "8" },
+        200,
+        (_request, parameters) => {
+          expect(parameters).toMatchObject({
+            Ds_Merchant_TransactionType: "8",
+            Ds_Merchant_Order: order,
+            Ds_Merchant_Amount: "100",
+            Ds_Merchant_Currency: "978",
+          });
+        },
+      ),
+    );
+    expect(await api.confirmAuthentication({ order, amount: input.amount })).toMatchObject({
+      outcome,
+    });
+  }
+});
+
 test("RTS appears only on a refund when supplied", async () => {
   const seen: Record<string, unknown>[] = [];
   const api = client(
@@ -912,6 +1029,9 @@ test("RTS appears only on a refund when supplied", async () => {
   await api.confirm({ order, amount: input.amount, rts: "rts-1" });
   await api.cancel({ order, amount: input.amount, rts: "rts-1" });
   await api.cancelRefund({ order, amount: input.amount, rts: "rts-1" });
+  await api.cancelPayment({ order, amount: input.amount, rts: "rts-1" });
+  await api.cancelAuthenticationConfirmation({ order, amount: input.amount, rts: "rts-1" });
+  await api.confirmAuthentication({ order, amount: input.amount, rts: "rts-1" });
   expect(seen[0]?.Ds_Merchant_Rts).toBe("rts-1");
   for (const parameters of seen.slice(1)) expect(parameters).not.toHaveProperty("Ds_Merchant_Rts");
 });

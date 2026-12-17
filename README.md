@@ -10,7 +10,7 @@
 A typed client for the Redsys payment gateway (TPV virtual), with no runtime dependencies. It builds, signs and verifies Redsys messages and parses the notifications Redsys sends back, for every integration the gateway documents in JavaScript:
 
 - **Integrations**: redirection, REST, inSite, MOTO.
-- **Operations**: authorisation, preauthorisation, confirmation, refund, cancellation, card validation, Bizum, Apple Pay and Google Pay wallets, DCC, CIT and MIT tokenisation, 3RI and OTA.
+- **Operations**: authorisation, preauthorisation, confirmation, partial confirmation, authentication confirmation, refund, cancellation, refund cancellation, payment cancellation, authentication-confirmation cancellation, card validation, Bizum, Apple Pay and Google Pay wallets, DCC, CIT and MIT tokenisation, 3RI and OTA.
 - **Authentication**: EMV3DS v2 frictionless and challenge, SCA exemptions.
 - **Notifications**: REST JSON, redirection POST and the SIS SOAP notification, with response construction.
 
@@ -312,7 +312,13 @@ const cancelledRefund = await client.cancelRefund({ order: refundOrder, amount: 
 const deactivated = await client.deactivateReference({ order: freshOrder, token: storedCardToken });
 ```
 
-Types 44, 46 and 48 appear in the [live transaction table](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/) but are absent from REST manual v4.0.1 §10, p.49.
+Payment cancellation uses type `"45"` with the original sale's order id within Redsys' 48-hour window. A card cancellation succeeds with `0400`; a Bizum payment processed as a refund succeeds with `0900` (Bizum guide RS.TE.CEL.MAN.0033 v2.6 §6.2, p.21). `cancel()` still sends type `9`.
+
+Authentication-confirmation cancellation uses type `"47"` with the same order number and terminal as the confirmation, within 48 hours. The [operative page](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/devolver-o-anular-un-pago/) gives no type-47 example; the live parameter table requires amount and currency, so the method sends the original confirmation's amount and currency.
+
+Type `"7"` (Validación de tarjeta / autenticación) authenticates a card for up to 90 days without holding funds. Send it with `createPaymentRequest(..., { transactionType: "7" })` or a redirect request, including the original amount. `confirmAuthentication` posts type `"8"` with the same order and the same or a lower amount to charge the card. See the [live parameter table](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/) and [operative page](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/devolver-o-anular-un-pago/).
+
+Types 44, 45, 46, 47 and 48 appear in the [live transaction table](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/) but are absent from REST manual v4.0.1 §10, p.49.
 
 ## MIT payments
 
@@ -507,13 +513,13 @@ Public sandbox merchant: `999008881`; terminal: `001`; key: `sq7HjrUOBfKmC576ILg
 
 These SIS code descriptions come from _Parámetros xlsx, hoja Errores SIS_; see [Redsys input and output parameters](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/). Manual §15, p.50 discusses `SIS0042`.
 
-| `Ds_Response`       | Meaning                                                |
-| ------------------- | ------------------------------------------------------ |
-| `0000–0099`         | Authorised payment or preauthorisation.                |
-| `900`               | Authorised refund or confirmation.                     |
-| `400`               | Authorised cancellation.                               |
-| `172`, `173`, `174` | Sandbox denial codes selected by CVV or amount suffix. |
-| Other values        | Denied for the requested transaction type.             |
+| `Ds_Response`       | Meaning                                                                         |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `0000–0099`         | Authorised payment or preauthorisation.                                         |
+| `900`               | Authorised refund or confirmation (types 2, 3, 8, 48; Bizum-processed type 45). |
+| `400`               | Authorised cancellation (types 9, 45, 46, 47).                                  |
+| `172`, `173`, `174` | Sandbox denial codes selected by CVV or amount suffix.                          |
+| Other values        | Denied for the requested transaction type.                                      |
 
 The authorised ranges depend on transaction type. Manual §3, pp.15–16; §12, pp.44–47.
 
