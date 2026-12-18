@@ -34,7 +34,7 @@ Every item below lists its public or planned signature. Status describes library
 | Authentication-confirmation cancellation | Anulación de confirmación de autenticación (type 47) | shipped in 3.8.0 | `client.cancelAuthenticationConfirmation(input: TransactionInput): Promise<PaymentResult>` |
 | Card validation | Validación de tarjeta (iniciaPeticion) | shipped in 3.0.0 | `client.checkCard(input: CardCheckInput): Promise<CardCheckResult>` |
 | Card authentication | Autenticación de tarjeta (transactionType `17`, PUCE) | later | `client.authenticateCard(input: CardAuthenticationInput): Promise<PaymentResult>` |
-| Bizum | Bizum | RTP initiation shipped in 3.4.0; check and backup shipped in this release | `client.processBizum(input: BizumInput): Promise<PaymentResult>`; `client.checkRtpUser(input: RtpCheckInput): Promise<RtpCheckResult>`; `createRtpBackupRequest(input, options)` |
+| Bizum | Bizum | RTP initiation shipped in 3.4.0; check and backup shipped in 3.9.0 | `client.processBizum(input: BizumInput): Promise<PaymentResult>`; `client.checkRtpUser(input: RtpCheckInput): Promise<RtpCheckResult>`; `createRtpBackupRequest(input, options)` |
 
 ## Advanced
 
@@ -50,7 +50,7 @@ Every item below lists its public or planned signature. Status describes library
 
 | Capability | Redsys label | Status | Planned signature |
 | --- | --- | --- | --- |
-| Bizum | Bizum | RTP initiation shipped in 3.4.0; check and backup shipped in this release | see Operations; `payMethods: "z"` remains available |
+| Bizum | Bizum | RTP initiation shipped in 3.4.0; check and backup shipped in 3.9.0 | see Operations; `payMethods: "z"` remains available |
 | Apple Pay | Apple Pay | shipped in 3.4.0 | `xpay: { origin: "Apple", type: "WEB" \| "InApp", data: string }` on `PaymentInput` (`DS_XPAYDATA`, `DS_XPAYORIGEN`, `DS_XPAYTYPE`) |
 | Google Pay | Google Pay | shipped in 3.4.0 | same `xpay` field with `origin: "Android"`, emitted as `DS_XPAYTYPE: "Google"` |
 | PayPal | PayPal | shipped in 3.6.0 | `PaymentInput.payMethods: "p"`, `shippingAddressPyp?: boolean`, and PayPal response fields on `PaymentResponseParameters` |

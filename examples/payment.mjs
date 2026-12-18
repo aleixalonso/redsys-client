@@ -22,14 +22,16 @@ const transport = {
       order,
     );
     if (sent.Ds_Signature !== expected) throw new Error("Unsigned payment request");
-    const encoded = encode({
-      Ds_Order: order,
-      Ds_Response: "0000",
-      Ds_Amount: "100",
-      Ds_Currency: "978",
-      Ds_MerchantCode: "999008881",
-      Ds_TransactionType: "0",
-    });
+    const encoded = /** @type {import("../dist/esm/index.js").MerchantParametersB64} */ (
+      encode({
+        Ds_Order: order,
+        Ds_Response: "0000",
+        Ds_Amount: "100",
+        Ds_Currency: "978",
+        Ds_MerchantCode: "999008881",
+        Ds_TransactionType: "0",
+      })
+    );
     return {
       status: 200,
       headers: {},

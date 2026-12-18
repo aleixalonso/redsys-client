@@ -14,15 +14,17 @@ const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url
 const transport = {
   async send(request) {
     if (!request.url.endsWith("/iniciaPeticionREST")) throw new Error("Unexpected endpoint");
-    const encoded = encode({
-      Ds_Order: order,
-      Ds_Card_PSD2: "Y",
-      Ds_EMV3DS: {
-        protocolVersion: "2.1.0",
-        threeDSServerTransID: "fixture-server-id",
-        threeDSMethodURL: "https://example.invalid/3ds-method",
-      },
-    });
+    const encoded = /** @type {import("../dist/esm/index.js").MerchantParametersB64} */ (
+      encode({
+        Ds_Order: order,
+        Ds_Card_PSD2: "Y",
+        Ds_EMV3DS: {
+          protocolVersion: "2.1.0",
+          threeDSServerTransID: "fixture-server-id",
+          threeDSMethodURL: "https://example.invalid/3ds-method",
+        },
+      })
+    );
     return {
       status: 200,
       headers: {},
@@ -64,10 +66,13 @@ try {
   console.log(
     `three-ds: checkCard=${checked.outcome}, protocol=${checked.protocolVersion}, psd2=${checked.psd2}`,
   );
-  for (const [label, form] of [
+  for (const [
+    label,
+    form,
+  ] of /** @type {Array<[string, import("../dist/esm/index.js").ThreeDSForm]>} */ ([
     ["method", method],
     ["challenge", challenge],
-  ]) {
+  ])) {
     const [name, value] = Object.entries(form.fields)[0];
     console.log(`three-ds: ${label} field=${name}, length=${value.length}`);
   }
