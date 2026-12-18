@@ -194,6 +194,21 @@ For a MOTO preauthorisation, call `client.preauthorizeMoto({ order, amount, card
 
 `processBizum` starts a REST Request to Pay (RTP). Ask the acquiring entity to enable Bizum on the terminal; the cardholder's bank must also support RTP. If the bank has no RTP support, Bizum is available only through redirection. Supply a mobile number with country prefix and a merchant notification URL unless the URL is configured on the terminal.
 
+Check availability before initiating RTP:
+
+```ts
+const availability = await client.checkRtpUser({ order, mobileNumber: "+34700000000" });
+if (availability.outcome === "rtpAvailable") {
+  // Start RTP with processBizum.
+} else if (availability.outcome === "bizumWithoutRtp") {
+  // Offer Bizum through redirection.
+} else if (availability.outcome === "noBizum") {
+  // Offer another payment method.
+}
+```
+
+The guide §4.1.1 does not list amount or currency for `checkRtpUsuario`, while the live Bizum page example sends both. `checkRtpUser` accepts them optionally and passes them through when supplied.
+
 ```ts
 const result = await client.processBizum({
   order,
@@ -206,7 +221,21 @@ if (result.outcome === "pending") {
 }
 ```
 
-`pending` means Redsys accepted the RTP request, not that the cardholder paid. The final result arrives later by notification. When `processBizum` returns `outcome: "denied"` with `responseCode: "BIZ00233"`, continue with the mandatory TPV-managed authentication backup before deciding the final payment outcome. Use the `Ds_RtpBackupHtml` or `Ds_RtpBackupTemplate` fields in `parameters` (Bizum guide §9, pp.32–39). The guide's test phone is `+34700000000`; use its amount table on p.18 to exercise the test outcomes. See [Operativa Bizum](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/) and the [Redsys Bizum integration guide, v2.6, §§4.2 and 9](https://pagosonline.redsys.es/download/2053/).
+`pending` means Redsys accepted the RTP request, not that the cardholder paid. The final result arrives later by notification. Backup is mandatory for REST Bizum integrations. When `processBizum` returns `outcome: "denied"` with `responseCode: "BIZ00233"`, build a TPV-managed backup redirect using the original request parameters and the RTP response:
+
+```ts
+import { createRtpBackupRequest } from "redsys-client";
+
+if (result.outcome === "denied" && result.responseCode === "BIZ00233") {
+  const redirect = await createRtpBackupRequest(
+    { original: originalParameters, rtpResponse: result.parameters },
+    { merchantKey, environment: "test" },
+  );
+  // POST redirect.fields as a form to redirect.url.
+}
+```
+
+The response must include `Ds_Bizum_IdOper`; the helper accepts only BIZ00233. Use the `Ds_RtpBackupHtml` or `Ds_RtpBackupTemplate` fields in `parameters` for the other guide backup paths (Bizum guide §9, pp.32–39). The guide's test phone is `+34700000000`; use its amount table on p.18 to exercise the test outcomes. See [Operativa Bizum](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/) and the [Redsys Bizum integration guide, v2.6, §§4.1, 4.2 and 9](https://pagosonline.redsys.es/download/2053/).
 
 ## Apple Pay and Google Pay
 
@@ -463,11 +492,12 @@ const request = await createRedirectRequest(parameters, { merchantKey, environme
 
 InSite requests take the same `environment` option through `RedsysClientOptions`. The [redirection manual §3, p.9](https://pagosonline.redsys.es/download/1735) lists the URLs by environment, including the sandbox URL on p.19.
 
-| Integration        | Test                                                        | Production                                          |
-| ------------------ | ----------------------------------------------------------- | --------------------------------------------------- |
-| Redirection        | `https://sis-t.redsys.es:25443/sis/realizarPago`            | `https://sis.redsys.es/sis/realizarPago`            |
-| iniciaPeticionREST | `https://sis-t.redsys.es:25443/sis/rest/iniciaPeticionREST` | `https://sis.redsys.es/sis/rest/iniciaPeticionREST` |
-| trataPeticionREST  | `https://sis-t.redsys.es:25443/sis/rest/trataPeticionREST`  | `https://sis.redsys.es/sis/rest/trataPeticionREST`  |
+| Integration        | Test                                                         | Production                                           |
+| ------------------ | ------------------------------------------------------------ | ---------------------------------------------------- |
+| Redirection        | `https://sis-t.redsys.es:25443/sis/realizarPago`             | `https://sis.redsys.es/sis/realizarPago`             |
+| iniciaPeticionREST | `https://sis-t.redsys.es:25443/sis/rest/iniciaPeticionREST`  | `https://sis.redsys.es/sis/rest/iniciaPeticionREST`  |
+| trataPeticionREST  | `https://sis-t.redsys.es:25443/sis/rest/trataPeticionREST`   | `https://sis.redsys.es/sis/rest/trataPeticionREST`   |
+| checkRtpUsuario    | `https://sis-t.redsys.es:25443/sis/rest/RTP/checkRtpUsuario` | `https://sis.redsys.es/sis/rest/RTP/checkRtpUsuario` |
 
 Public sandbox merchant: `999008881`; terminal: `001`; key: `sq7HjrUOBfKmC576ILgskD5srU870gJ7`. Use any future expiry and CVV `123` for the cards below. CVV `999` or an amount ending in `96` denies; amounts ending in `72`, `73`, or `74` produce the corresponding test denial codes. Manual §12, pp.44–47; [Tarjetas y entornos de prueba](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/tarjetas-y-entornos-de-prueba/).
 

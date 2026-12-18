@@ -19,6 +19,9 @@ export type {
   ReferenceDeactivationInput,
   ReferenceDeactivationResponseParameters,
   ReferenceDeactivationResult,
+  RtpCheckInput,
+  RtpCheckResponseParameters,
+  RtpCheckResult,
   ThreeDSChallenge,
   TokenizationInput,
   TokenizationResult,
@@ -97,7 +100,16 @@ export type {
 export { createFetchTransport } from "./transport/http";
 export type { InSitePaymentInput } from "./transport/insite";
 export { createInSiteRequest } from "./transport/insite";
-export type { RedirectOptions, RedirectRequest } from "./transport/redirect";
-export { createRedirectRequest, REDSYS_ENDPOINTS } from "./transport/redirect";
+export type {
+  RedirectOptions,
+  RedirectRequest,
+  RtpBackupInput,
+  RtpBackupResponse,
+} from "./transport/redirect";
+export {
+  createRedirectRequest,
+  createRtpBackupRequest,
+  REDSYS_ENDPOINTS,
+} from "./transport/redirect";
 export type { PaymentRequest, SignedMerchantRequest } from "./transport/rest";
 export { createPaymentRequest, REDSYS_REST_ENDPOINTS } from "./transport/rest";

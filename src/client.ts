@@ -15,6 +15,7 @@ import type {
   Emv3ds,
   MerchantParameters,
   PaymentRequestParameters,
+  RtpCheckRequestParameters,
   ScaExemption,
   TransactionType,
 } from "./merchant/parameters";
@@ -41,6 +42,8 @@ export interface RedsysClientOptions {
   readonly initiateEndpoint?: string;
   /** RTP endpoint override. Bizum guide §4.2, pp.14–15. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
   readonly rtpEndpoint?: string;
+  /** RTP availability check endpoint override. Bizum guide §4.1, pp.11–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+  readonly checkRtpEndpoint?: string;
   readonly signatureVersion?: SignatureVersion;
   readonly transport?: HttpTransport;
   readonly timeoutMs?: number;
@@ -89,6 +92,67 @@ export interface BizumInput {
   readonly consumerLanguage?: string;
   readonly excepSca?: BizumScaExemption;
 }
+
+/** Signed checkRtpUsuario input. Amount and currency are optional: the live page example sends them, but Bizum guide §4.1.1, pp.11–12 does not list them. The guide's input table spells EXCEPT_SCA, while its §4.1.2 prose and the live parameter table spell EXCEP_SCA; this client emits its existing Ds_Merchant_Excep_SCA key. Bizum guide §4.1, pp.11–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+export interface RtpCheckInput {
+  readonly order: OrderId;
+  /** Phone number with country prefix, matching ^[+]?\d{5,15}$. Bizum guide §4.1.1, p.11. */
+  readonly mobileNumber: string;
+  readonly amount?: AmountInCents;
+  readonly currency?: CurrencyCode;
+  /** Optional TID validity consultation. Bizum guide §4.1.1, pp.11–12. */
+  readonly cofTxnid?: string;
+  /** Optional exemption consultation; wire key Ds_Merchant_Excep_SCA. Bizum guide §4.1.1, p.12; §4.1.2, p.13. */
+  readonly excepSca?: "Y";
+}
+
+/** Verified checkRtpUsuario response fields. The guide echoes the supplied TID consultation as OK/KO and names the exemption response DS_EXCEP_SCA. Bizum guide §4.1.2, pp.12–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+export interface RtpCheckResponseParameters {
+  readonly Ds_RtpStatus: "OK" | "KO";
+  readonly Ds_RtpResponse: string;
+  readonly Ds_RtpDescription?: string;
+  readonly Ds_Order: OrderId;
+  readonly Ds_MerchantCode?: string;
+  readonly Ds_Terminal?: string;
+  readonly Ds_Currency?: string;
+  readonly Ds_Amount?: string;
+  /** TID validity echo, "OK" or "KO" when a TID was supplied. Bizum guide §4.1.2, p.13. */
+  readonly Ds_Merchant_Cof_Txnid?: string;
+  /** Exact response wire name for supported exemptions. Bizum guide §4.1.2, p.13. */
+  readonly DS_EXCEP_SCA?: unknown;
+  readonly [field: string]: unknown;
+}
+
+/** Classified, signature-verified RTP availability check. Bizum guide §4.1.2, pp.12–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+export type RtpCheckResult =
+  /** OK + BIZ00000: the customer can use RTP. Bizum guide §4.1.2, pp.12–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+  | {
+      readonly outcome: "rtpAvailable";
+      readonly version: SignatureVersion;
+      readonly parameters: RtpCheckResponseParameters;
+    }
+  /** KO + BIZ00000: Bizum is available through redirection only. Bizum guide §4.1.2, pp.12–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+  | {
+      readonly outcome: "bizumWithoutRtp";
+      readonly version: SignatureVersion;
+      readonly parameters: RtpCheckResponseParameters;
+    }
+  /** BIZ00009: the customer has no Bizum. Bizum guide §4.1.2, pp.12–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+  | {
+      readonly outcome: "noBizum";
+      readonly version: SignatureVersion;
+      readonly responseCode: "BIZ00009";
+      readonly parameters: RtpCheckResponseParameters;
+    }
+  /** Any other BIZ five-digit response code. Bizum guide §4.1.2, pp.12–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+  | {
+      readonly outcome: "rejected";
+      readonly version: SignatureVersion;
+      readonly responseCode: string;
+      readonly parameters: RtpCheckResponseParameters;
+    }
+  /** Validation, transport, or response verification failure. Bizum guide §4.1.2, pp.12–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+  | { readonly outcome: "error"; readonly error: PaymentError };
 
 /** Credential-on-file fields sent as Ds_Merchant_Cof_*. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/ */
 export interface CofData {
@@ -415,6 +479,8 @@ export interface RedsysClient {
    * https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/
    */
   processBizum(input: BizumInput): Promise<PaymentResult>;
+  /** Check whether a Bizum user can use RTP before initiating payment. The signed response distinguishes RTP, Bizum redirect only, and no Bizum. Bizum guide §4.1, pp.11–13. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+  checkRtpUser(input: RtpCheckInput): Promise<RtpCheckResult>;
   /** Request a Redsys-managed CIT reference during a card payment. CIT requires SCA under PSD2; card-data return needs acquiring-entity configuration. Manual "Petición de Tokenización (Pago por Referencia-Pago 1-Clic)", pp.49–50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
   tokenize(input: TokenizationInput): Promise<TokenizationResult>;
   /** Charge a validated card reference; grouped merchants require acquiring-entity setup. Manual "Petición de pago con Tokenización", p.50. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
@@ -494,6 +560,7 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
   const processEndpoint = options.endpoint ?? endpoints.process;
   const initiateEndpoint = options.initiateEndpoint ?? endpoints.initiate;
   const rtpEndpoint = options.rtpEndpoint ?? endpoints.rtp;
+  const checkRtpEndpoint = options.checkRtpEndpoint ?? endpoints.checkRtp;
   const version = options.signatureVersion ?? DEFAULT_SIGNATURE_VERSION;
   const transport = options.transport ?? createFetchTransport({ timeoutMs: options.timeoutMs });
   const base = (
@@ -723,6 +790,74 @@ export function createRedsysClient(options: RedsysClientOptions): RedsysClient {
         rtpEndpoint,
         true,
       );
+    },
+    async checkRtpUser(input): Promise<RtpCheckResult> {
+      try {
+        if (!/^\+?\d{5,15}$/.test(input.mobileNumber)) {
+          throw new PaymentError(
+            "malformed-parameters",
+            "RTP check requires a mobile number with country prefix",
+          );
+        }
+        if (input.cofTxnid !== undefined && !/^[a-zA-Z0-9]{1,15}$/.test(input.cofTxnid)) {
+          throw new PaymentError(
+            "malformed-parameters",
+            "RTP check COF transaction id must be 1-15 alphanumeric characters",
+          );
+        }
+        const parameters: RtpCheckRequestParameters = {
+          Ds_Merchant_MerchantCode: options.merchantCode,
+          Ds_Merchant_Terminal: options.terminal,
+          Ds_Merchant_Order: input.order,
+          Ds_Merchant_Bizum_MobileNumber: input.mobileNumber,
+          Ds_Merchant_Amount: input.amount,
+          Ds_Merchant_Currency: input.currency,
+          Ds_Merchant_Cof_Txnid: input.cofTxnid,
+          Ds_Merchant_Excep_SCA: input.excepSca,
+        };
+        const response = await send(parameters, checkRtpEndpoint);
+        const value = response.value;
+        if (value.Ds_RtpStatus !== "OK" && value.Ds_RtpStatus !== "KO") {
+          throw new InvalidResponseError("Missing or invalid Ds_RtpStatus");
+        }
+        if (typeof value.Ds_RtpResponse !== "string" || !/^BIZ\d{5}$/.test(value.Ds_RtpResponse)) {
+          throw new InvalidResponseError("Missing or invalid Ds_RtpResponse");
+        }
+        const code = value.Ds_RtpResponse;
+        const decoded = {
+          ...value,
+          Ds_Order: parseOrderId(field(value, "Ds_Order")),
+        } as RtpCheckResponseParameters;
+        if (code === "BIZ00000") {
+          return {
+            outcome: value.Ds_RtpStatus === "OK" ? "rtpAvailable" : "bizumWithoutRtp",
+            version: response.version,
+            parameters: decoded,
+          };
+        }
+        if (code === "BIZ00009") {
+          return {
+            outcome: "noBizum",
+            version: response.version,
+            responseCode: code,
+            parameters: decoded,
+          };
+        }
+        return {
+          outcome: "rejected",
+          version: response.version,
+          responseCode: code,
+          parameters: decoded,
+        };
+      } catch (cause) {
+        return {
+          outcome: "error",
+          error:
+            cause instanceof PaymentError
+              ? cause
+              : new InvalidResponseError("Invalid RTP check response", cause),
+        };
+      }
     },
     async tokenize(input) {
       if (!input.card)

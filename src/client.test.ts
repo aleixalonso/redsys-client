@@ -143,6 +143,165 @@ test("Bizum signs an RTP request and treats accepted initiation as pending", asy
   expect(result).toMatchObject({ outcome: "pending", parameters: { Ds_RtpResponse: "BIZ00000" } });
 });
 
+const rtpCheckOrder = parseOrderId("1612280107");
+const rtpCheckResponse = {
+  Ds_RtpStatus: "OK",
+  Ds_RtpResponse: "BIZ00000",
+  Ds_RtpDescription: "Operacion realizada correctamente",
+  Ds_MerchantCode: "999008881",
+  Ds_Terminal: "871",
+  // The guide's sample response uses a different order from its request.
+  Ds_Order: parseOrderId("1612280505"),
+  Ds_Currency: "978",
+  Ds_Amount: "145",
+};
+const rtpCheckInput = { order: rtpCheckOrder, mobileNumber: "+34700000000" };
+
+test("RTP availability check signs the guide example and verifies its response", async () => {
+  const api = createRedsysClient({
+    merchantKey,
+    merchantCode: "999008881",
+    terminal: "871",
+    environment: "test",
+    transport: fake(rtpCheckResponse, 200, (request, parameters) => {
+      expect(request.url).toBe(REDSYS_REST_ENDPOINTS.test.checkRtp);
+      expect(parameters).toEqual({
+        Ds_Merchant_MerchantCode: "999008881",
+        Ds_Merchant_Terminal: "871",
+        Ds_Merchant_Order: rtpCheckOrder,
+        Ds_Merchant_Bizum_MobileNumber: "+34700000000",
+        Ds_Merchant_Amount: "145",
+        Ds_Merchant_Currency: "978",
+      });
+    }),
+  });
+  expect(
+    await api.checkRtpUser({ ...rtpCheckInput, amount: toAmountInCents(145), currency: "978" }),
+  ).toMatchObject({
+    outcome: "rtpAvailable",
+    version: "HMAC_SHA512_V2",
+    parameters: rtpCheckResponse,
+  });
+});
+
+test.each([
+  ["OK", "BIZ00000", "rtpAvailable"],
+  ["KO", "BIZ00000", "bizumWithoutRtp"],
+  ["KO", "BIZ00009", "noBizum"],
+  ["KO", "BIZ00001", "rejected"],
+] as const)("RTP check classifies %s and %s as %s", async (status, code, outcome) => {
+  const result = await client(
+    fake({ ...rtpCheckResponse, Ds_RtpStatus: status, Ds_RtpResponse: code }),
+  ).checkRtpUser(rtpCheckInput);
+  expect(result.outcome).toBe(outcome);
+  if (outcome === "noBizum" || outcome === "rejected") {
+    expect(result).toMatchObject({ responseCode: code });
+  }
+});
+
+test.each([
+  { Ds_RtpStatus: undefined },
+  { Ds_RtpStatus: "UNKNOWN" },
+  { Ds_RtpResponse: undefined },
+  { Ds_RtpResponse: "BIZ00X00" },
+])("RTP check rejects malformed response fields: %j", async (fields) => {
+  expect(
+    await client(fake({ ...rtpCheckResponse, ...fields })).checkRtpUser(rtpCheckInput),
+  ).toMatchObject({
+    outcome: "error",
+    error: { code: "invalid-response" },
+  });
+});
+
+test("RTP check omits optional fields and emits supplied consultations", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const api = client(fake(rtpCheckResponse, 200, (_request, parameters) => seen.push(parameters)));
+  await api.checkRtpUser(rtpCheckInput);
+  await api.checkRtpUser({
+    ...rtpCheckInput,
+    amount: toAmountInCents(145),
+    currency: "978",
+    cofTxnid: "ABC123",
+    excepSca: "Y",
+  });
+  expect(seen[0]).toEqual({
+    Ds_Merchant_MerchantCode: "999008881",
+    Ds_Merchant_Terminal: "001",
+    Ds_Merchant_Order: rtpCheckOrder,
+    Ds_Merchant_Bizum_MobileNumber: "+34700000000",
+  });
+  expect(seen[1]).toMatchObject({
+    Ds_Merchant_Amount: "145",
+    Ds_Merchant_Currency: "978",
+    Ds_Merchant_Cof_Txnid: "ABC123",
+    Ds_Merchant_Excep_SCA: "Y",
+  });
+});
+
+test.each(["", "1234", "+1234567890123456", "347 000 000"])(
+  "RTP check rejects invalid mobile numbers before transport",
+  async (mobileNumber) => {
+    const send = vi.fn(fake().send);
+    expect(await client({ send }).checkRtpUser({ ...rtpCheckInput, mobileNumber })).toMatchObject({
+      outcome: "error",
+      error: { code: "malformed-parameters" },
+    });
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
+test.each(["", "too-long-for-the-field", "A_B"])(
+  "RTP check rejects invalid COF transaction ids before transport",
+  async (cofTxnid) => {
+    const send = vi.fn(fake().send);
+    expect(await client({ send }).checkRtpUser({ ...rtpCheckInput, cofTxnid })).toMatchObject({
+      outcome: "error",
+      error: { code: "malformed-parameters" },
+    });
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
+test("RTP check endpoint override wins over the environment", async () => {
+  const api = createRedsysClient({
+    merchantKey,
+    merchantCode: "999008881",
+    terminal: "871",
+    environment: "test",
+    checkRtpEndpoint: "https://example.test/check-rtp",
+    transport: fake(rtpCheckResponse, 200, (request) => {
+      expect(request.url).toBe("https://example.test/check-rtp");
+    }),
+  });
+  expect((await api.checkRtpUser(rtpCheckInput)).outcome).toBe("rtpAvailable");
+});
+
+test("RTP check returns transport and signature errors", async () => {
+  expect(await client(fake(rtpCheckResponse, 500)).checkRtpUser(rtpCheckInput)).toMatchObject({
+    outcome: "error",
+    error: { code: "http-status" },
+  });
+  expect(
+    await client({
+      send: async () => {
+        throw new Error("offline");
+      },
+    }).checkRtpUser(rtpCheckInput),
+  ).toMatchObject({ outcome: "error", error: { code: "transport" } });
+  const valid = fake(rtpCheckResponse);
+  const tampered: HttpTransport = {
+    async send(request) {
+      const response = await valid.send(request);
+      const envelope = JSON.parse(response.body);
+      return { ...response, body: JSON.stringify({ ...envelope, Ds_Signature: "invalid" }) };
+    },
+  };
+  expect(await client(tampered).checkRtpUser(rtpCheckInput)).toMatchObject({
+    outcome: "error",
+    error: { code: "invalid-signature" },
+  });
+});
+
 test("wallet payment and preauthorisation send the guide's XPAY mapping", async () => {
   const seen: Record<string, unknown>[] = [];
   const api = client(

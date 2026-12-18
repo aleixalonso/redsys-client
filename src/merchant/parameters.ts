@@ -138,6 +138,8 @@ export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_ShippingAddressPyp?: "S" | "N";
   /** Bizum RTP payer number. The library uses Ds_Merchant_* casing for JSON parameters. Bizum guide §4.2.1, pp.14–15. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
   readonly Ds_Merchant_Bizum_MobileNumber?: string;
+  /** Bizum operation id from the BIZ00233 response (Ds_Bizum_IdOper), used by the RTP backup redirect. Bizum guide §9.1, pp.34–35. */
+  readonly Ds_Merchant_Bizum_IdOper?: string;
   /** Uppercase DS_XPAY* spelling follows both wallet guides. Apple Pay guide §3.2.4, p.21; Google Pay guide p.9. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/ */
   readonly DS_XPAYDATA?: string;
   readonly DS_XPAYORIGEN?: "WEB" | "InApp";
@@ -151,16 +153,29 @@ export interface MerchantParameters extends Partial<CardData> {
   readonly Ds_Merchant_OTA?: "S";
 }
 
+/** Amount-optional fields for the signed Bizum RTP availability consultation. Exemption consultation sends "Y" on the same wire key used by payment exemptions. Bizum guide §4.1.1, pp.11–12; §4.1.2, p.13. */
+export interface RtpCheckRequestParameters {
+  readonly Ds_Merchant_MerchantCode: string;
+  readonly Ds_Merchant_Terminal: string;
+  readonly Ds_Merchant_Order: OrderId;
+  readonly Ds_Merchant_Bizum_MobileNumber: string;
+  readonly Ds_Merchant_Amount?: AmountInCents;
+  readonly Ds_Merchant_Currency?: CurrencyCode;
+  readonly Ds_Merchant_Cof_Txnid?: string;
+  readonly Ds_Merchant_Excep_SCA?: "Y";
+}
+
 /** Amount-free operation fields for deleting a Redsys card reference (type 44). The live table defines type 44; REST manual v4.0.1 §10, p.49 does not list it. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-funcionalidades-avanzadas/tokenizacion/tokenizacion-cit/ */
 export type MerchantOperationParameters = Omit<
   MerchantParameters,
   "Ds_Merchant_Amount" | "Ds_Merchant_Currency"
 >;
 
-/** Parameters accepted by createPaymentRequest for a complete payment or an amount-free type 44 reference deletion. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
+/** Parameters accepted by createPaymentRequest for a complete payment, an amount-free type 44 reference deletion, or an RTP availability consultation. Bizum guide §4.1.1, pp.11–12. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export type PaymentRequestParameters =
   | MerchantParameters
-  | (MerchantOperationParameters & { readonly Ds_Merchant_TransactionType: "44" });
+  | (MerchantOperationParameters & { readonly Ds_Merchant_TransactionType: "44" })
+  | RtpCheckRequestParameters;
 
 // Preserves the 1.x request fields without brands for the deprecated façade. Remove it with the façade.
 /** Legacy unbranded Ds_Merchant_* input fields for the Redsys façade. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
@@ -205,7 +220,11 @@ export function toAmountInCents(value: number): AmountInCents {
 
 /** Convert Ds_Merchant_Amount and Ds_Merchant_SumTotal to wire strings and omit empty Ds_Merchant_MerchantURL. https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/parametros-de-entrada-y-salida/ */
 export function toWireParameters(
-  params: MerchantParameters | MerchantOperationParameters | LegacyMerchantParameters,
+  params:
+    | MerchantParameters
+    | MerchantOperationParameters
+    | RtpCheckRequestParameters
+    | LegacyMerchantParameters,
 ): Record<string, unknown> {
   const wire: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(params)) {
