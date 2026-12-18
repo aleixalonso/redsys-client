@@ -1,3 +1,4 @@
+import { PaymentError } from "../errors";
 import { encodeMerchantParameters } from "../merchant/codec";
 import { type MerchantParameters, toWireParameters } from "../merchant/parameters";
 import { createSigner, DEFAULT_SIGNATURE_VERSION } from "../signature/signer";
@@ -34,6 +35,18 @@ export interface RedirectRequest {
   };
 }
 
+/** RTP failure response carrying the BIZ00233 marker and Ds_Bizum_IdOper. Bizum guide §9.1, pp.34–35. */
+export interface RtpBackupResponse {
+  readonly Ds_RtpResponse?: string;
+  readonly Ds_Bizum_IdOper?: string;
+}
+
+/** Original request data plus the BIZ00233 RTP response needed for the backup redirect. Bizum guide §9.1, pp.32–35. */
+export interface RtpBackupInput {
+  readonly original: MerchantParameters;
+  readonly rtpResponse: RtpBackupResponse;
+}
+
 /** Build the signed redirect form fields Ds_SignatureVersion, Ds_MerchantParameters, and Ds_Signature. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/ */
 export async function createRedirectRequest(
   params: MerchantParameters,
@@ -54,4 +67,22 @@ export async function createRedirectRequest(
       Ds_Signature: signature,
     },
   };
+}
+
+/** Build the signed redirect form fields for TPV/Bizum-managed RTP backup. The live Bizum page and guide §4.2, p.14 require backup for REST Bizum integrations. Only a BIZ00233 response permits this flow; the caller POSTs the returned fields to the Redsys redirect URL. Bizum guide §9.1, pp.32–35. https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/operativa-bizum/ */
+export async function createRtpBackupRequest(
+  input: RtpBackupInput,
+  options: RedirectOptions,
+): Promise<RedirectRequest> {
+  if (input.rtpResponse.Ds_RtpResponse !== "BIZ00233") {
+    throw new PaymentError("malformed-parameters", "RTP backup requires a BIZ00233 response");
+  }
+  const idOper = input.rtpResponse.Ds_Bizum_IdOper;
+  if (typeof idOper !== "string" || idOper.trim() === "") {
+    throw new PaymentError("malformed-parameters", "RTP backup requires Ds_Bizum_IdOper");
+  }
+  return createRedirectRequest(
+    { ...input.original, Ds_Merchant_PayMethods: "z", Ds_Merchant_Bizum_IdOper: idOper },
+    options,
+  );
 }

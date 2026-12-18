@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
+import { PaymentError } from "../errors";
 import { decodeMerchantParameters } from "../merchant/codec";
 import { parseOrderId } from "../merchant/order";
 import { type MerchantParameters, toAmountInCents } from "../merchant/parameters";
 import { parseMerchantKey } from "../signature/key";
 import { createSigner } from "../signature/signer";
-import { createRedirectRequest, REDSYS_ENDPOINTS } from "./redirect";
+import { createRedirectRequest, createRtpBackupRequest, REDSYS_ENDPOINTS } from "./redirect";
 
 const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
 const params: MerchantParameters = {
@@ -83,4 +84,86 @@ test("redirect supports V1 and endpoint override", async () => {
       params.Ds_Merchant_Order,
     ),
   );
+});
+
+const backupIdOper = "18446848272627838632289363136087587";
+const backupOriginal: MerchantParameters = {
+  Ds_Merchant_Order: parseOrderId("1765796037"),
+  Ds_Merchant_Amount: toAmountInCents(7600),
+  Ds_Merchant_MerchantCode: "999008881",
+  Ds_Merchant_Currency: "978",
+  Ds_Merchant_TransactionType: "0",
+  Ds_Merchant_Terminal: "810",
+  Ds_Merchant_PayMethods: "p",
+  Ds_Merchant_Bizum_IdOper: "old-id",
+  Ds_Merchant_UrlOK: undefined,
+};
+
+test("RTP backup builds the signed TPV redirect from the original request", async () => {
+  const request = await createRtpBackupRequest(
+    {
+      original: backupOriginal,
+      rtpResponse: { Ds_RtpResponse: "BIZ00233", Ds_Bizum_IdOper: backupIdOper },
+    },
+    { merchantKey, environment: "test" },
+  );
+  expect(request.url).toBe(REDSYS_ENDPOINTS.test);
+  expect(request.method).toBe("POST");
+  expect(Object.keys(request.fields).sort()).toEqual([
+    "Ds_MerchantParameters",
+    "Ds_Signature",
+    "Ds_SignatureVersion",
+  ]);
+  const decoded = decodeMerchantParameters(request.fields.Ds_MerchantParameters);
+  if (!decoded.ok) throw decoded.error;
+  expect(decoded.value).toMatchObject({
+    Ds_Merchant_Order: "1765796037",
+    Ds_Merchant_Amount: "7600",
+    Ds_Merchant_MerchantCode: "999008881",
+    Ds_Merchant_Currency: "978",
+    Ds_Merchant_TransactionType: "0",
+    Ds_Merchant_Terminal: "810",
+    Ds_Merchant_PayMethods: "z",
+    Ds_Merchant_Bizum_IdOper: backupIdOper,
+  });
+  expect(Object.values(decoded.value)).not.toContain(undefined);
+  expect(request.fields.Ds_Signature).toBe(
+    await createSigner(request.fields.Ds_SignatureVersion, merchantKey).sign(
+      request.fields.Ds_MerchantParameters,
+      backupOriginal.Ds_Merchant_Order,
+    ),
+  );
+});
+
+test.each([undefined, "BIZ00000"])("RTP backup rejects wrong response code %s", async (code) => {
+  await expect(
+    createRtpBackupRequest(
+      {
+        original: backupOriginal,
+        rtpResponse: { Ds_RtpResponse: code, Ds_Bizum_IdOper: backupIdOper },
+      },
+      { merchantKey },
+    ),
+  ).rejects.toMatchObject({ code: "malformed-parameters" });
+});
+
+test.each([undefined, "", "  "])("RTP backup rejects missing operation id %s", async (id) => {
+  await expect(
+    createRtpBackupRequest(
+      {
+        original: backupOriginal,
+        rtpResponse: { Ds_RtpResponse: "BIZ00233", Ds_Bizum_IdOper: id },
+      },
+      { merchantKey },
+    ),
+  ).rejects.toBeInstanceOf(PaymentError);
+  await expect(
+    createRtpBackupRequest(
+      {
+        original: backupOriginal,
+        rtpResponse: { Ds_RtpResponse: "BIZ00233", Ds_Bizum_IdOper: id },
+      },
+      { merchantKey },
+    ),
+  ).rejects.toMatchObject({ code: "malformed-parameters" });
 });
