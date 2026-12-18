@@ -9,16 +9,18 @@ const merchantKey = parseMerchantKey("sq7HjrUOBfKmC576ILgskD5srU870gJ7");
 const order = parseOrderId("1234567892");
 
 try {
-  const parameters = Buffer.from(
-    JSON.stringify({
-      Ds_Order: order,
-      Ds_Amount: "100",
-      Ds_Response: "0000",
-      Ds_Currency: "978",
-      Ds_MerchantCode: "999008881",
-      Ds_TransactionType: "0",
-    }),
-  ).toString("base64url");
+  const parameters = /** @type {import("../dist/esm/index.js").MerchantParametersB64} */ (
+    Buffer.from(
+      JSON.stringify({
+        Ds_Order: order,
+        Ds_Amount: "100",
+        Ds_Response: "0000",
+        Ds_Currency: "978",
+        Ds_MerchantCode: "999008881",
+        Ds_TransactionType: "0",
+      }),
+    ).toString("base64url")
+  );
   const body = {
     Ds_SignatureVersion: "HMAC_SHA512_V2",
     Ds_MerchantParameters: parameters,
@@ -37,9 +39,11 @@ try {
     { ...body, Ds_MerchantParameters: tamperedParameters },
     merchantKey,
   );
-  if (tampered.ok || tampered.reason !== "invalid-signature")
+  if (!("reason" in tampered) || tampered.reason !== "invalid-signature")
     throw new Error("Tampered notification was accepted");
-  console.log(`notification: valid=${valid.outcome}, tampered=${tampered.reason}`);
+  console.log(
+    `notification: valid=${valid.outcome}, tampered=${"reason" in tampered ? tampered.reason : "unexpected"}`,
+  );
 } catch (error) {
   console.error("notification: failed", error);
   process.exitCode = 1;

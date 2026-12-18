@@ -12,7 +12,8 @@ updates:
     assignees:
       - "aleixalonso"
     ignore:
-      # Remove once ts-jest and rollup-plugin-dts support TypeScript 7.
+      # @rollup/plugin-typescript 12.3.1 fails during npm run build with TypeScript 7.1.2
+      # (reading 'ES2015'); ts-jest is gone since Vitest replaced it in 2.0.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
     groups:

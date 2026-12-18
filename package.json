@@ -16,6 +16,7 @@
     "lint": "biome check . && depcruise src",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:examples": "tsc --noEmit -p tsconfig.examples.json",
     "prepublishOnly": "npm run lint && npm run typecheck && npm test"
   },
   "keywords": [

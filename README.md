@@ -7,7 +7,7 @@
 
 ## What it does
 
-A typed client for the Redsys payment gateway (TPV virtual), with no runtime dependencies. It builds, signs and verifies Redsys messages and parses the notifications Redsys sends back, for every integration the gateway documents in JavaScript:
+A typed client for the Redsys payment gateway (TPV virtual), with no runtime dependencies. It builds, signs and verifies Redsys messages and parses the notifications Redsys sends back for the flows listed in [current flow coverage](docs/status.md):
 
 - **Integrations**: redirection, REST, inSite, MOTO.
 - **Operations**: authorisation, preauthorisation, confirmation, partial confirmation, authentication confirmation, refund, cancellation, refund cancellation, payment cancellation, authentication-confirmation cancellation, card validation, Bizum, Apple Pay and Google Pay wallets, DCC, CIT and MIT tokenisation, 3RI and OTA.
@@ -16,7 +16,7 @@ A typed client for the Redsys payment gateway (TPV virtual), with no runtime dep
 
 `HMAC_SHA512_V2` is the default; choose `HMAC_SHA256_V1` explicitly when needed. It uses WebCrypto and `fetch`, so it runs on browsers, edge runtimes and Node 22+.
 
-See [current flow coverage](docs/status.md) for supported operations and merchant enablement.
+That coverage also records remaining limits and merchant enablement requirements.
 
 ## Install
 
@@ -586,6 +586,12 @@ Releases are cut by semantic-release from conventional commits on `main`: it pub
 ## Layout and portability
 
 The modules are `signature/`, `merchant/`, `transport/`, `notification/`, `threeds/`, and `client.ts`. `src/index.ts` is the single public entry. Dependency direction is enforced by dependency-cruiser, and the portability test runs signing, REST processing, and notification verification without Node's Buffer. Package output is checked with `publint` and `attw`.
+
+## For AI coding agents
+
+Do not guess Redsys parameter names or response rules. Use [`src/merchant/parameters.ts`](src/merchant/parameters.ts) for typed `MerchantParameters`, `RtpCheckRequestParameters`, `TransactionType`, `CofType`, `ScaExemption`, and `toWireParameters`; its TSDoc cites the Redsys manual and live parameter table. Use [`src/client.ts`](src/client.ts) for the mapping from English inputs (`PaymentInput`, `BizumInput`, `RtpCheckInput`, `TokenizationInput`, `MitPaymentInput`, `TransactionInput`) to `Ds_Merchant_*` wire keys and method defaults. Use [`src/merchant/response.ts`](src/merchant/response.ts) for `Ds_Response` classification by transaction type, and [`docs/status.md`](docs/status.md) for covered flows and known limits. The README sections above cite manual sections and record provider ambiguities.
+
+When Redsys sources contradict each other, the TSDoc records which reading this client follows. Add no parameter or response rule without a cited Redsys source.
 
 ## Useful resources
 

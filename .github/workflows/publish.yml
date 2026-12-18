@@ -29,6 +29,12 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Typecheck examples
+        run: npm run typecheck:examples
+
+      - name: Run examples
+        run: for example in examples/*.mjs; do node "$example" || exit 1; done
+
       - name: Test
         run: npm test
 
